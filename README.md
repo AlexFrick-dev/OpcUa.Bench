@@ -10,3 +10,7 @@ OpcUa.Bench — стенд для испытания OPC UA-клиентов н�
 - **OPC Foundation UA-.NETStandard SDK 2.0.3** — OPC UA-серверы и испытательный клиент.
 - **React, TypeScript и Vite** — веб-интерфейс и его сборка.
 - **SQLite** — локальное хранение сигналов и конфигураций серверов.
+
+## Архитектура
+
+[C4-диаграмма контейнеров](doc/architecture/CONTAINERS.md)
