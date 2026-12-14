@@ -1,0 +1,79 @@
+namespace OpcUa.Bench.Host.Signals.Sources;
+
+public sealed class SampleSourceFactory : ISampleSourceFactory
+{
+    public ISampleSource Create(SignalDefinition signal) => signal.Source switch
+    {
+        ManualSourceDefinition { Points.Length: 1 } manual => new Constant(manual.Points[0]),
+        ManualSourceDefinition manual when manual.PointStep == signal.Grid.SampleStep => new Direct(manual),
+        ManualSourceDefinition { Interpolation: InterpolationMode.Previous } manual =>
+            new Previous(manual, signal.Grid),
+        ManualSourceDefinition { Interpolation: InterpolationMode.Linear } manual =>
+            new Linear(manual, signal.Grid),
+        ConstantSourceDefinition constant => new Constant(SignalValue.From(constant.Value)),
+        SineSourceDefinition sine => new Sine(sine, signal.Grid.SampleCount),
+        SawSourceDefinition saw => new Saw(saw, signal.Grid.SampleCount),
+        _ => throw new NotSupportedException($"Неизвестный источник {signal.Source.GetType().Name}.")
+    };
+
+    private sealed class Direct(ManualSourceDefinition source) : ISampleSource
+    {
+        public SignalValue GetValue(long sampleIndex) =>
+            source.Points[(int)(sampleIndex % source.Points.Length)];
+    }
+
+    private sealed class Previous(ManualSourceDefinition source, SignalGrid grid) : ISampleSource
+    {
+        private readonly long sampleCount = grid.SampleCount;
+
+        public SignalValue GetValue(long sampleIndex)
+        {
+            long ticks = (sampleIndex % sampleCount) * grid.SampleStep.Ticks;
+            return source.Points[(int)(ticks / source.PointStep.Ticks)];
+        }
+    }
+
+    private sealed class Linear(ManualSourceDefinition source, SignalGrid grid) : ISampleSource
+    {
+        private readonly long sampleCount = grid.SampleCount;
+
+        public SignalValue GetValue(long sampleIndex)
+        {
+            long ticks = (sampleIndex % sampleCount) * grid.SampleStep.Ticks;
+            int left = (int)Math.DivRem(ticks, source.PointStep.Ticks, out long remainder);
+            if (remainder == 0)
+                return source.Points[left];
+
+            // За последней опорной точкой следует первая точка следующего периода.
+            int right = left + 1 == source.Points.Length ? 0 : left + 1;
+            double fraction = (double)remainder / source.PointStep.Ticks;
+            double a = source.Points[left].AsDouble();
+            double b = source.Points[right].AsDouble();
+            return SignalValue.From(double.Lerp(a, b, fraction));
+        }
+    }
+
+    private sealed class Constant(SignalValue value) : ISampleSource
+    {
+        public SignalValue GetValue(long sampleIndex) => value;
+    }
+
+    private sealed class Sine(SineSourceDefinition source, long count) : ISampleSource
+    {
+        private readonly double radiansPerSample = Math.Tau * source.Cycles / count;
+
+        public SignalValue GetValue(long sampleIndex) =>
+            SignalValue.From(source.Offset + source.Amplitude * Math.Sin((sampleIndex % count) * radiansPerSample));
+    }
+
+    private sealed class Saw(SawSourceDefinition source, long count) : ISampleSource
+    {
+        private readonly double amplitude = source.Descending ? -source.Amplitude : source.Amplitude;
+
+        public SignalValue GetValue(long sampleIndex)
+        {
+            double phase = (sampleIndex % count) * (double)source.Cycles % count / count;
+            return SignalValue.From(source.Offset + amplitude * (2 * phase - 1));
+        }
+    }
+}

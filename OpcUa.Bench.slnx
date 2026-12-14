@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/OpcUa.Bench.Host/OpcUa.Bench.Host.csproj" />
+  <Project Path="tests/OpcUa.Bench.Host.Tests/OpcUa.Bench.Host.Tests.csproj" />
+</Solution>

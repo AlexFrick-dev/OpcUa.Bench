@@ -1,0 +1,20 @@
+{
+  "name": "opcua-bench-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.1.6",
+    "typescript": "5.6.3",
+    "vite": "6.4.2"
+  }
+}
