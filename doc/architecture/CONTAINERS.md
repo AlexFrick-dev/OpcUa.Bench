@@ -3,6 +3,8 @@
 Диаграмма описывает целевую архитектуру стенда.
 Веб-интерфейс работает в браузере. ASP.NET Core раздаёт его статические файлы. Планировщик сигналов и экземпляры OPC UA-сервера работают в процессе хоста. SQLite открывается хостом как локальный файл.
 
+[Диаграмма компонентов хоста OpcUa.Bench](COMPONENTS.md)
+
 ```model containers
 bench-operator "Пользователь стенда" [person] -> webui "Web UI" [application]: настраивает стенд в браузере
 bench-client-ui "Клиент OPC UA" [application] -> opcua-bench "OpcUa.Bench" [application]: подписывается на значения по opc.tcp

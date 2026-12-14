@@ -13,4 +13,5 @@ OpcUa.Bench — стенд для испытания OPC UA-клиентов н�
 
 ## Архитектура
 
-[C4-диаграмма контейнеров](doc/architecture/CONTAINERS.md)
+- [C4-диаграмма контейнеров](doc/architecture/CONTAINERS.md)
+- [C4-диаграмма компонентов хоста](doc/architecture/COMPONENTS.md)
