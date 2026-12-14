@@ -4,3 +4,5 @@ pki/
 .vs/
 node_modules/
 /src/OpcUa.Bench.Host/wwwroot/
+/src/OpcUa.Bench.Host/Data/*.db
+/src/OpcUa.Bench.Host/Data/*.db-*
