@@ -1,4 +1,5 @@
 using OpcUa.Bench.Host.OpcUa;
+using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
@@ -12,6 +13,7 @@ builder.Services.AddSingleton<IConfigurationStore>(store);
 builder.Services.AddSingleton<ISignalCatalog, SignalCatalog>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ISampleSourceFactory, SampleSourceFactory>();
+builder.Services.AddSingleton<ISignalScheduler, SignalScheduler>();
 builder.Services.AddSingleton<ServerFaultChannel>();
 
 var app = builder.Build();
