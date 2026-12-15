@@ -1,4 +1,6 @@
+using OpcUa.Bench.Host.OpcUa;
 using OpcUa.Bench.Host.Signals;
+using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -8,6 +10,9 @@ var store = new SqliteConfigurationStore(databasePath);
 store.Initialize();
 builder.Services.AddSingleton<IConfigurationStore>(store);
 builder.Services.AddSingleton<ISignalCatalog, SignalCatalog>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ISampleSourceFactory, SampleSourceFactory>();
+builder.Services.AddSingleton<ServerFaultChannel>();
 
 var app = builder.Build();
 
