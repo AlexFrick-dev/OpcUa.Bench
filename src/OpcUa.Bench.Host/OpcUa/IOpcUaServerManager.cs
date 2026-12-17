@@ -12,7 +12,7 @@ public interface IOpcUaServerManager
     /// </summary>
     Task StartAsync(OpcUaServerConfiguration configuration, CancellationToken cancellationToken);
 
-    /// <summary>Сначала снимает регистрацию в планировщике, затем освобождает сервер.</summary>
+    /// <summary>Сначала отключает сервер от публикаций, затем освобождает его ресурсы.</summary>
     Task StopAsync(Guid serverId, CancellationToken cancellationToken);
 
     /// <summary>Под той же блокировкой останавливает экземпляр и удаляет конфигурацию.</summary>

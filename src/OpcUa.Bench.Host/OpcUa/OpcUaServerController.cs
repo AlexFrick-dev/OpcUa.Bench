@@ -9,12 +9,12 @@ namespace OpcUa.Bench.Host.OpcUa;
 /// Менеджер передаёт сюда токен остановки хоста, независимый от HTTP-запроса.
 /// </summary>
 public sealed class OpcUaServerController(Guid serverId, ISignalCatalog catalog, IOpcUaServerFactory factory,
-    ISignalScheduler scheduler, ServerFaultChannel faults, TimeProvider timeProvider)
+    ServerPublications publications, ServerFaultChannel faults, TimeProvider timeProvider)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private volatile OpcUaServerStatus status = new(serverId, OpcUaServerState.Stopped, null, null);
     private IOpcUaServerInstance? server;
-    private IAsyncDisposable? registration;
+    private ISampleBatchSink? activeSink;
     private bool deleted;
 
     public OpcUaServerStatus Status => status;
@@ -41,8 +41,9 @@ public sealed class OpcUaServerController(Guid serverId, ISignalCatalog catalog,
             {
                 var signals = await catalog.ResolveAsync(configuration.Selection, stoppingToken);
                 server = await factory.StartAsync(configuration, signals, stoppingToken);
-                registration = await scheduler.RegisterAsync(signals, faults.Observe(serverId, instanceId, server),
-                    stoppingToken);
+                var sink = faults.Observe(serverId, instanceId, server);
+                await publications.SetSignalsAsync(sink, signals, stoppingToken);
+                activeSink = sink;
                 status = status with { State = OpcUaServerState.Running, StartedAt = timeProvider.GetUtcNow() };
             }
             catch (Exception error)
@@ -108,11 +109,11 @@ public sealed class OpcUaServerController(Guid serverId, ISignalCatalog catalog,
         status = status with { State = OpcUaServerState.Stopping };
         try
         {
-            // Снятие регистрации дожидается возврата из всех текущих Submit.
-            if (registration is not null)
+            // Сначала дожидаемся возврата из всех текущих Submit, затем освобождаем ноды.
+            if (activeSink is not null)
             {
-                await registration.DisposeAsync();
-                registration = null;
+                await publications.SetSignalsAsync(activeSink, [], CancellationToken.None);
+                activeSink = null;
             }
             if (server is not null)
             {

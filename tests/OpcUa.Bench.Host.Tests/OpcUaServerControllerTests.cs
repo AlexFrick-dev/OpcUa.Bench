@@ -1,15 +1,19 @@
 using OpcUa.Bench.Host.OpcUa;
 using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals;
+using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
 
 namespace OpcUa.Bench.Host.Tests;
 
-public sealed class OpcUaServerControllerTests : IDisposable
+public sealed class OpcUaServerControllerTests : IAsyncLifetime
 {
     private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("OpcUa.Bench-");
     private readonly SqliteConfigurationStore store;
-    private readonly OpcUaServerConfiguration configuration = new(Guid.NewGuid(), 4840, 100, 100, new([], []));
+    private readonly SignalDefinition signal = new(Guid.NewGuid(), SignalName.Parse("Ток"),
+        new SignalGrid(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(10)),
+        TimeSpan.FromMilliseconds(50), new ConstantSourceDefinition(1));
+    private readonly OpcUaServerConfiguration configuration;
     private readonly ServerFaultChannel faults = new();
     private readonly Factory factory = new();
     private readonly Scheduler scheduler = new();
@@ -19,14 +23,21 @@ public sealed class OpcUaServerControllerTests : IDisposable
     {
         store = new SqliteConfigurationStore(Path.Combine(directory.FullName, "test.db"));
         store.Initialize();
+        configuration = new(Guid.NewGuid(), 4840, 100, 100, new([signal.Id], []));
         controller = new OpcUaServerController(configuration.Id, new SignalCatalog(store), factory,
-            scheduler, faults, TimeProvider.System);
+            new ServerPublications(scheduler), faults, TimeProvider.System);
     }
 
-    public void Dispose() => directory.Delete(recursive: true);
+    public Task InitializeAsync() => store.SaveSignalAsync(signal, default);
+
+    public Task DisposeAsync()
+    {
+        directory.Delete(recursive: true);
+        return Task.CompletedTask;
+    }
 
     [Fact]
-    public async Task PublicationFaultIsReportedOnceAndStopsOnlyAfterUnregistration()
+    public async Task PublicationFaultIsReportedOnceAndStopsOnlyAfterSinkRemoval()
     {
         await controller.StartAsync(configuration, default);
         var server = Assert.Single(factory.Servers);
@@ -105,9 +116,9 @@ public sealed class OpcUaServerControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedRegistrationReleasesTheServer()
+    public async Task FailedApplyReleasesTheServer()
     {
-        scheduler.FailRegistration = true;
+        scheduler.FailApply = true;
         await Assert.ThrowsAsync<InvalidOperationException>(() => controller.StartAsync(configuration, default));
         Assert.True(Assert.Single(factory.Servers).Disposed);
         Assert.Equal(OpcUaServerState.Faulted, controller.Status.State);
@@ -146,21 +157,21 @@ public sealed class OpcUaServerControllerTests : IDisposable
         }
     }
 
-    private sealed class Scheduler : ISignalScheduler, IAsyncDisposable
+    private sealed class Scheduler : ISignalScheduler
     {
         public ISampleBatchSink Destination { get; private set; } = null!;
         public Task Drain { get; set; } = Task.CompletedTask;
-        public bool FailRegistration { get; set; }
+        public bool FailApply { get; set; }
 
-        public Task<IAsyncDisposable> RegisterAsync(IReadOnlyList<SignalDefinition> signals,
-            ISampleBatchSink destination, CancellationToken cancellationToken)
+        public Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken)
         {
-            if (FailRegistration)
-                throw new InvalidOperationException("Ошибка регистрации");
-            Destination = destination;
-            return Task.FromResult<IAsyncDisposable>(this);
+            var publication = Assert.Single(publications);
+            if (publication.Sinks.Count == 0)
+                return Drain;
+            if (FailApply)
+                throw new InvalidOperationException("Ошибка применения публикаций");
+            Destination = Assert.Single(publication.Sinks);
+            return Task.CompletedTask;
         }
-
-        public ValueTask DisposeAsync() => new(Drain);
     }
 }

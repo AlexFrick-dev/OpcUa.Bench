@@ -14,6 +14,7 @@ builder.Services.AddSingleton<ISignalCatalog, SignalCatalog>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ISampleSourceFactory, SampleSourceFactory>();
 builder.Services.AddSingleton<ISignalScheduler, SignalScheduler>();
+builder.Services.AddSingleton<ServerPublications>();
 builder.Services.AddSingleton<ServerFaultChannel>();
 
 var app = builder.Build();

@@ -1,6 +1,6 @@
 namespace OpcUa.Bench.Host.Scheduling;
 
-/// <summary>Единая точка отсчёта для всех сигналов одной регистрации.</summary>
+/// <summary>Единая точка отсчёта времени для планировщика.</summary>
 public sealed class PublicationClock(TimeProvider timeProvider)
 {
     public DateTimeOffset StartedAt { get; } = timeProvider.GetUtcNow();

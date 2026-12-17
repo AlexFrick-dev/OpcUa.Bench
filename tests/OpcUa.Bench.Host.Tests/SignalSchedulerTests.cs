@@ -22,21 +22,21 @@ public sealed class SignalSchedulerTests
         TimeSpan.FromMilliseconds(SubmitIntervalMs), new SawSourceDefinition(Amplitude: 5, Offset: 5));
 
     [Fact]
-    public async Task RegisteredSignalIsPublishedRepeatedly()
+    public async Task SignalIsPublishedRepeatedly()
     {
         var time = new FakeTimeProvider();
-        var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
         var sink = new Sink();
 
-        await using (var registration = await scheduler.RegisterAsync([signal], sink, default))
-        {
-            time.Advance(TimeSpan.FromMilliseconds(SubmitIntervalMs));
-            Assert.Equal((signal.Id, SamplesPerWindow), await sink.ReadBatchAsync());
+        await scheduler.ApplyAsync([new SignalPublication(signal, [sink])], default);
 
-            time.Advance(TimeSpan.FromMilliseconds(SubmitIntervalMs));
-            Assert.Equal((signal.Id, SamplesPerWindow), await sink.ReadBatchAsync());
-        }
+        time.Advance(TimeSpan.FromMilliseconds(SubmitIntervalMs));
+        Assert.Equal((signal.Id, SamplesPerWindow), await sink.ReadBatchAsync());
 
+        time.Advance(TimeSpan.FromMilliseconds(SubmitIntervalMs));
+        Assert.Equal((signal.Id, SamplesPerWindow), await sink.ReadBatchAsync());
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
         Assert.Equal(2, sink.BatchCount);
     }
 
@@ -50,15 +50,15 @@ public sealed class SignalSchedulerTests
     public async Task FirstWakeupPublishesOnlyCompletedWindowsInOneBatch(int elapsedMs, int completedWindows)
     {
         var time = new FakeTimeProvider();
-        var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
         var sink = new Sink();
 
-        await using (var registration = await scheduler.RegisterAsync([signal], sink, default))
-        {
-            time.Advance(TimeSpan.FromMilliseconds(elapsedMs));
-            Assert.Equal((signal.Id, completedWindows * SamplesPerWindow), await sink.ReadBatchAsync());
-        }
+        await scheduler.ApplyAsync([new SignalPublication(signal, [sink])], default);
 
+        time.Advance(TimeSpan.FromMilliseconds(elapsedMs));
+        Assert.Equal((signal.Id, completedWindows * SamplesPerWindow), await sink.ReadBatchAsync());
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
         Assert.Equal(1, sink.BatchCount);
     }
 

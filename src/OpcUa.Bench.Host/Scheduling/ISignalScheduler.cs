@@ -2,18 +2,17 @@ using OpcUa.Bench.Host.Signals;
 
 namespace OpcUa.Bench.Host.Scheduling;
 
+/// <summary>Определение сигнала и полный список его получателей.</summary>
+public sealed record SignalPublication(SignalDefinition Signal, IReadOnlyList<ISampleBatchSink> Sinks);
+
 public interface ISignalScheduler
 {
     /// <summary>
-    /// Регистрирует весь набор с общим моментом старта. При ошибке или отмене
-    /// регистрации в расписании не остаётся ни одной публикации этого запуска.
+    /// Создаёт расписания новых сигналов и обновляет состав получателей действующих.
+    /// Пустой список получателей прекращает публикацию сигнала. К моменту завершения
+    /// операции все вызовы Submit для отключённых пар «сигнал — получатель» завершены.
     /// </summary>
-    /// <returns>
-    /// Регистрация принадлежит экземпляру сервера. DisposeAsync снимает весь набор
-    /// и дожидается завершения текущего Submit до освобождения нод сервера.
-    /// </returns>
-    Task<IAsyncDisposable> RegisterAsync(
-        IReadOnlyList<SignalDefinition> signals,
-        ISampleBatchSink destination,
+    Task ApplyAsync(
+        IReadOnlyList<SignalPublication> publications,
         CancellationToken cancellationToken);
 }

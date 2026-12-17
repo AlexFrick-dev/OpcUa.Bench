@@ -3,7 +3,7 @@ using OpcUa.Bench.Host.Signals;
 
 namespace OpcUa.Bench.Host.OpcUa;
 
-/// <summary>Один запущенный сервер с нодами. После снятия регистрации DisposeAsync освобождает его ресурсы.</summary>
+/// <summary>Один запущенный сервер с нодами. После отключения от публикаций DisposeAsync освобождает его ресурсы.</summary>
 public interface IOpcUaServerInstance : ISampleBatchSink, IAsyncDisposable;
 
 public interface IOpcUaServerFactory

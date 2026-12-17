@@ -11,7 +11,7 @@ public sealed class SignalSchedule(SignalDefinition signal, ISampleSourceFactory
     private readonly long interval = signal.SubmitInterval.Ticks;
     private long nextIndex;
 
-    /// <summary>Конец окна, в которое входит следующий отсчёт, относительно старта регистрации.</summary>
+    /// <summary>Конец окна, в которое входит следующий отсчёт, относительно старта расписания.</summary>
     public TimeSpan NextDeadline => TimeSpan.FromTicks(checked((nextIndex * step / interval + 1) * interval));
 
     /// <summary>Количество ещё не переданных отсчётов во всех завершённых окнах.</summary>
