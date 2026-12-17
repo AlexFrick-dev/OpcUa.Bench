@@ -39,6 +39,11 @@ namespace OpcUa.Bench.Host.Tests;
 /// Если фабрика не может создать источник C, ApplyAsync выбрасывает исключение
 /// и отклоняет весь пакет. В 100 мс планировщик передаёт прежним получателям
 /// 5 отсчётов A и 10 отсчётов B. Новому получателю он ничего не передаёт.
+/// При отмене до вызова, в очереди или во время создания последнего источника
+/// ApplyAsync выбрасывает OperationCanceledException и отклоняет весь пакет.
+/// Принятая в 75 мс смена получателя сохраняется. В 100 мс планировщик передаёт
+/// полную пачку за окно [50, 100) мс только новому получателю этого сигнала.
+/// Отмена в очереди также не мешает предыдущему вызову добавить второй сигнал.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -480,6 +485,108 @@ public sealed class SignalSchedulerTests
         Assert.Equal(0, newSinkMock.BatchCount);
     }
 
+    [Fact]
+    public async Task CancellationBeforeApplyPreservesAcceptedSinkChange()
+    {
+        var time = new FakeTimeProvider();
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        var (start, originalSinkMock, currentSinkMock) = await ChangeSinkMidWindowAsync(scheduler, time);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.ApplyAsync(
+            [new SignalPublication(signal, [originalSinkMock])], new CancellationToken(canceled: true)));
+
+        time.Advance(signal.SubmitInterval / 2);
+        await AssertSecondWindowPublishedAsync(start, [currentSinkMock]);
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        Assert.Equal(1, originalSinkMock.BatchCount);
+        Assert.Equal(1, currentSinkMock.BatchCount);
+    }
+
+    [Fact]
+    public async Task CancellationWhileQueuedPreservesAcceptedSinkChange()
+    {
+        var time = new FakeTimeProvider();
+        var secondSignal = CreateSecondSignal(signal.SubmitInterval / 2);
+        var createStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var allowCreateToReturn = new ManualResetEventSlim();
+        using var cancellation = new CancellationTokenSource();
+        var factorySpy = new SampleSourceFactorySpy(onCreate: definition =>
+        {
+            if (definition.Id != secondSignal.Id)
+                return;
+
+            createStarted.SetResult();
+            if (!allowCreateToReturn.Wait(TestTimeout))
+                throw new TimeoutException("Тест не разрешил завершить Create.");
+        });
+        await using var scheduler = new SignalScheduler(factorySpy, time);
+        var secondSinkMock = new SampleBatchSinkMock(time);
+        var (start, originalSinkMock, currentSinkMock) = await ChangeSinkMidWindowAsync(scheduler, time);
+
+        var addingSignal = Task.Run(() => scheduler.ApplyAsync(
+            [new SignalPublication(secondSignal, [secondSinkMock])], default));
+        Task queued;
+        try
+        {
+            await createStarted.Task.WaitAsync(TestTimeout);
+            queued = scheduler.ApplyAsync([
+                new SignalPublication(signal, [originalSinkMock]),
+                new SignalPublication(secondSignal, [])
+            ], cancellation.Token);
+            Assert.False(queued.IsCompleted);
+            cancellation.Cancel();
+        }
+        finally
+        {
+            allowCreateToReturn.Set();
+        }
+
+        await addingSignal.WaitAsync(TestTimeout);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued.WaitAsync(TestTimeout));
+        time.Advance(signal.SubmitInterval / 2);
+        await AssertSecondWindowPublishedAsync(start, [currentSinkMock]);
+        var secondBatch = await secondSinkMock.ReadSubmitAsync();
+        Assert.Equal((secondSignal.Id, signal.SubmitInterval * 2), (secondBatch.SignalId, secondBatch.Elapsed));
+
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, []),
+            new SignalPublication(secondSignal, [])
+        ], default);
+        Assert.Equal(1, originalSinkMock.BatchCount);
+        Assert.Equal(1, currentSinkMock.BatchCount);
+        Assert.Equal(1, secondSinkMock.BatchCount);
+    }
+
+    [Fact]
+    public async Task CancellationDuringSourceCreationRejectsEntireBatch()
+    {
+        var time = new FakeTimeProvider();
+        using var cancellation = new CancellationTokenSource();
+        // Если второй сигнал попадёт в расписание, его срок наступит раньше 100 мс.
+        var secondSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(20));
+        var factorySpy = new SampleSourceFactorySpy(onCreate: definition =>
+        {
+            if (definition.Id == secondSignal.Id)
+                cancellation.Cancel();
+        });
+        await using var scheduler = new SignalScheduler(factorySpy, time);
+        var secondSinkMock = new SampleBatchSinkMock(time);
+        var (start, originalSinkMock, currentSinkMock) = await ChangeSinkMidWindowAsync(scheduler, time);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.ApplyAsync([
+            new SignalPublication(signal, [originalSinkMock]),
+            new SignalPublication(secondSignal, [secondSinkMock])
+        ], cancellation.Token));
+        Assert.True(cancellation.IsCancellationRequested);
+
+        time.Advance(signal.SubmitInterval / 2);
+        await AssertSecondWindowPublishedAsync(start, [currentSinkMock]);
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        Assert.Equal(1, originalSinkMock.BatchCount);
+        Assert.Equal(1, currentSinkMock.BatchCount);
+        Assert.Equal(0, secondSinkMock.BatchCount);
+    }
+
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -504,6 +611,22 @@ public sealed class SignalSchedulerTests
 
     private SignalDefinition CreateSecondSignal(TimeSpan submitInterval, SignalSourceDefinition? source = null) =>
         new(Guid.NewGuid(), SignalName.Parse("Напряжение"), signal.Grid, submitInterval, source ?? signal.Source);
+
+    private async Task<(DateTimeOffset Start, SampleBatchSinkMock OriginalSinkMock, SampleBatchSinkMock CurrentSinkMock)>
+        ChangeSinkMidWindowAsync(ISignalScheduler scheduler, FakeTimeProvider time)
+    {
+        var start = time.GetUtcNow();
+        var originalSinkMock = new SampleBatchSinkMock(time);
+        var currentSinkMock = new SampleBatchSinkMock(time);
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [originalSinkMock])], default);
+        time.Advance(signal.SubmitInterval);
+        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await originalSinkMock.ReadSubmitAsync());
+
+        time.Advance(signal.SubmitInterval / 2);
+        await scheduler.ApplyAsync([new SignalPublication(signal, [currentSinkMock])], default);
+        return (start, originalSinkMock, currentSinkMock);
+    }
 
     private async Task AssertBothSignalsPublishedOnScheduleAsync(DateTimeOffset start, SignalDefinition secondSignal,
         SampleBatchSinkMock firstSinkMock, SampleBatchSinkMock secondSinkMock)
@@ -538,7 +661,8 @@ public sealed class SignalSchedulerTests
         }
     }
 
-    private sealed class SampleSourceFactorySpy(Guid? failOnCreateFor = null) : ISampleSourceFactory
+    private sealed class SampleSourceFactorySpy(Guid? failOnCreateFor = null, Action<SignalDefinition>? onCreate = null)
+        : ISampleSourceFactory
     {
         private readonly SampleSourceFactory factory = new();
 
@@ -546,6 +670,7 @@ public sealed class SignalSchedulerTests
 
         public ISampleSource Create(SignalDefinition signal)
         {
+            onCreate?.Invoke(signal);
             if (signal.Id == failOnCreateFor)
             {
                 CreateCalls.Add((signal.Id, null));
