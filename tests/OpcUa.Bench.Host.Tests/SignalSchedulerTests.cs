@@ -16,6 +16,9 @@ namespace OpcUa.Bench.Host.Tests;
 /// за окно [50, 100) мс со значениями от 5 до 9.
 /// Если в 75 мс отключить второго из трёх получателей, в 100 мс первый и третий
 /// получают все пять отсчётов за окно [50, 100) мс со значениями от 5 до 9.
+/// Если в 75 мс отключить последнего получателя, планировщик отбрасывает отсчёты
+/// за 50, 60 и 70 мс без внеочередной публикации. В 100 мс он не вычисляет
+/// и не передаёт следующую пачку этого сигнала.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -86,7 +89,7 @@ public sealed class SignalSchedulerTests
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var sourceSpy = new SampleSourceSpy(new SampleSourceFactory().Create(signal));
-        var factoryStub = new SampleSourceFactoryStub(sourceSpy);
+        var factoryStub = new SampleSourceFactoryStub(signal.Id, sourceSpy);
         await using var scheduler = new SignalScheduler(factoryStub, time);
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
@@ -182,6 +185,38 @@ public sealed class SignalSchedulerTests
         Assert.Equal(1, middleSinkMock.BatchCount);
     }
 
+    [Fact]
+    public async Task RemovingLastSinkMidWindowDiscardsPendingSamplesAndStopsPublication()
+    {
+        var time = new FakeTimeProvider();
+        var halfWindow = signal.SubmitInterval / 2;
+        var controlSignal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Напряжение"),
+            signal.Grid, signal.SubmitInterval * 2 + halfWindow, signal.Source);
+        var sourceSpy = new SampleSourceSpy(new SampleSourceFactory().Create(signal));
+        var factoryStub = new SampleSourceFactoryStub(signal.Id, sourceSpy);
+        await using var scheduler = new SignalScheduler(factoryStub, time);
+        var sinkMock = new SampleBatchSinkMock(time);
+        var controlSinkMock = new SampleBatchSinkMock(time);
+
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, [sinkMock]),
+            new SignalPublication(controlSignal, [controlSinkMock])
+        ], default);
+        time.Advance(signal.SubmitInterval);
+        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
+
+        time.Advance(halfWindow);
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        Assert.Equal(1, sinkMock.BatchCount);
+
+        // К моменту контрольной публикации в 125 мс планировщик уже прошёл отметку 100 мс.
+        time.Advance(signal.SubmitInterval);
+        var control = await controlSinkMock.ReadSubmitAsync();
+        Assert.Equal((controlSignal.Id, controlSignal.SubmitInterval), (control.SignalId, control.Elapsed));
+        Assert.Equal(1, sinkMock.BatchCount);
+        Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, sourceSpy.GetValueCalls.Order());
+    }
+
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -215,9 +250,10 @@ public sealed class SignalSchedulerTests
         }
     }
 
-    private sealed class SampleSourceFactoryStub(ISampleSource source) : ISampleSourceFactory
+    private sealed class SampleSourceFactoryStub(Guid signalId, ISampleSource source) : ISampleSourceFactory
     {
-        public ISampleSource Create(SignalDefinition signal) => source;
+        public ISampleSource Create(SignalDefinition signal) =>
+            signal.Id == signalId ? source : new SampleSourceFactory().Create(signal);
     }
 
     private sealed class SampleSourceSpy(ISampleSource source) : ISampleSource
