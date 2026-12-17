@@ -44,6 +44,9 @@ namespace OpcUa.Bench.Host.Tests;
 /// Принятая в 75 мс смена получателя сохраняется. В 100 мс планировщик передаёт
 /// полную пачку за окно [50, 100) мс только новому получателю этого сигнала.
 /// Отмена в очереди также не мешает предыдущему вызову добавить второй сигнал.
+/// Отмена токена сразу после успешного завершения ApplyAsync в 75 мс сохраняет
+/// смену получателя. В 100 мс планировщик передаёт только новому получателю
+/// отсчёты за 50, 60, 70, 80 и 90 мс со значениями от 5 до 9.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -587,6 +590,24 @@ public sealed class SignalSchedulerTests
         Assert.Equal(0, secondSinkMock.BatchCount);
     }
 
+    [Fact]
+    public async Task CancellationAfterApplyCompletesDoesNotRevertSinkChange()
+    {
+        var time = new FakeTimeProvider();
+        using var cancellation = new CancellationTokenSource();
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+
+        var (start, originalSinkMock, currentSinkMock) =
+            await ChangeSinkMidWindowAsync(scheduler, time, cancellation.Token);
+        cancellation.Cancel();
+
+        time.Advance(signal.SubmitInterval / 2);
+        await AssertSecondWindowPublishedAsync(start, [currentSinkMock]);
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        Assert.Equal(1, originalSinkMock.BatchCount);
+        Assert.Equal(1, currentSinkMock.BatchCount);
+    }
+
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -613,7 +634,7 @@ public sealed class SignalSchedulerTests
         new(Guid.NewGuid(), SignalName.Parse("Напряжение"), signal.Grid, submitInterval, source ?? signal.Source);
 
     private async Task<(DateTimeOffset Start, SampleBatchSinkMock OriginalSinkMock, SampleBatchSinkMock CurrentSinkMock)>
-        ChangeSinkMidWindowAsync(ISignalScheduler scheduler, FakeTimeProvider time)
+        ChangeSinkMidWindowAsync(ISignalScheduler scheduler, FakeTimeProvider time, CancellationToken changeToken = default)
     {
         var start = time.GetUtcNow();
         var originalSinkMock = new SampleBatchSinkMock(time);
@@ -624,7 +645,7 @@ public sealed class SignalSchedulerTests
         Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await originalSinkMock.ReadSubmitAsync());
 
         time.Advance(signal.SubmitInterval / 2);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [currentSinkMock])], default);
+        await scheduler.ApplyAsync([new SignalPublication(signal, [currentSinkMock])], changeToken);
         return (start, originalSinkMock, currentSinkMock);
     }
 
