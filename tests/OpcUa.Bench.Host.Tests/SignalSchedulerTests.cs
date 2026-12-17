@@ -21,6 +21,8 @@ namespace OpcUa.Bench.Host.Tests;
 /// и не передаёт следующую пачку этого сигнала.
 /// Если при отключении последнего получателя ещё выполняется Submit,
 /// ApplyAsync завершается успешно только после возврата из Submit.
+/// Если в 75 мс отключить одного из двух получателей, после завершения ApplyAsync
+/// планировщик вызывает Submit в 100 и 150 мс только для оставшегося получателя.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -245,6 +247,37 @@ public sealed class SignalSchedulerTests
         }
 
         await removal.WaitAsync(TestTimeout);
+    }
+
+    [Fact]
+    public async Task RemovedSinkReceivesNoFurtherBatchesAfterApplyAsyncCompletes()
+    {
+        var time = new FakeTimeProvider();
+        var halfWindow = signal.SubmitInterval / 2;
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        var remainingSinkMock = new SampleBatchSinkMock(time);
+        var removedSinkMock = new SampleBatchSinkMock(time);
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [remainingSinkMock, removedSinkMock])], default);
+        time.Advance(signal.SubmitInterval);
+        var firstBatch = (signal.Id, SamplesPerWindow, signal.SubmitInterval);
+        Assert.Equal(firstBatch, await remainingSinkMock.ReadSubmitAsync());
+        Assert.Equal(firstBatch, await removedSinkMock.ReadSubmitAsync());
+
+        time.Advance(halfWindow);
+        await scheduler.ApplyAsync([new SignalPublication(signal, [remainingSinkMock])], default);
+
+        time.Advance(halfWindow);
+        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval * 2),
+            await remainingSinkMock.ReadSubmitAsync());
+
+        time.Advance(signal.SubmitInterval);
+        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval * 3),
+            await remainingSinkMock.ReadSubmitAsync());
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        Assert.Equal(3, remainingSinkMock.BatchCount);
+        Assert.Equal(1, removedSinkMock.BatchCount);
     }
 
     [Theory]
