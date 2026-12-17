@@ -35,6 +35,10 @@ namespace OpcUa.Bench.Host.Tests;
 /// Если в одном пакете для двух сигналов указан один получатель, планировщик вызывает
 /// у него Submit отдельно для каждого сигнала. Например, в 50 мс он передаёт
 /// значения от 0 до 4 для первого сигнала и от 10 до 14 для второго.
+/// В 75 мс один пакет меняет получателя сигнала A, отключает сигнал B и добавляет C.
+/// Если фабрика не может создать источник C, ApplyAsync выбрасывает исключение
+/// и отклоняет весь пакет. В 100 мс планировщик передаёт прежним получателям
+/// 5 отсчётов A и 10 отсчётов B. Новому получателю он ничего не передаёт.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -361,11 +365,7 @@ public sealed class SignalSchedulerTests
         Assert.Equal(0, secondSinkMock.BatchCount);
 
         time.Advance(halfWindow);
-        await AssertSecondWindowPublishedAsync(start, [firstSinkMock]);
-        var secondSignalBatch = await secondSinkMock.ReadSubmitWithSamplesAsync();
-        Assert.Equal(secondSignal.Id, secondSignalBatch.SignalId);
-        Assert.Equal(secondSignal.SubmitInterval, secondSignalBatch.Elapsed);
-        AssertWindowSamples(start, secondSignalBatch.Samples, windowIndex: 0, samplesPerWindow: SamplesPerWindow * 2);
+        await AssertBothSignalsPublishedOnScheduleAsync(start, secondSignal, firstSinkMock, secondSinkMock);
 
         await scheduler.ApplyAsync([
             new SignalPublication(signal, []),
@@ -435,6 +435,51 @@ public sealed class SignalSchedulerTests
         AssertWindowSamples(start, secondSignalBatch.Samples, windowIndex: 0, valueOffset: 10);
     }
 
+    [Fact]
+    public async Task SourceCreationFailureRejectsEntireBatchAndPreservesPublications()
+    {
+        var time = new FakeTimeProvider();
+        var start = time.GetUtcNow();
+        var halfWindow = signal.SubmitInterval / 2;
+        var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
+        var failingSignal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Мощность"),
+            signal.Grid, halfWindow, signal.Source);
+        var factorySpy = new SampleSourceFactorySpy(failOnCreateFor: failingSignal.Id);
+        await using var scheduler = new SignalScheduler(factorySpy, time);
+        var firstSinkMock = new SampleBatchSinkMock(time);
+        var secondSinkMock = new SampleBatchSinkMock(time);
+        var newSinkMock = new SampleBatchSinkMock(time);
+
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, [firstSinkMock]),
+            new SignalPublication(secondSignal, [secondSinkMock])
+        ], default);
+        time.Advance(signal.SubmitInterval);
+        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await firstSinkMock.ReadSubmitAsync());
+
+        time.Advance(halfWindow);
+        await Assert.ThrowsAnyAsync<Exception>(() => scheduler.ApplyAsync([
+            new SignalPublication(signal, [newSinkMock]),
+            new SignalPublication(secondSignal, []),
+            new SignalPublication(failingSignal, [newSinkMock])
+        ], default));
+        Assert.Contains(factorySpy.CreateCalls, call => call.SignalId == failingSignal.Id && call.SourceSpy is null);
+        Assert.Equal(1, firstSinkMock.BatchCount);
+        Assert.Equal(0, secondSinkMock.BatchCount);
+        Assert.Equal(0, newSinkMock.BatchCount);
+
+        time.Advance(halfWindow);
+        await AssertBothSignalsPublishedOnScheduleAsync(start, secondSignal, firstSinkMock, secondSinkMock);
+
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, []),
+            new SignalPublication(secondSignal, [])
+        ], default);
+        Assert.Equal(2, firstSinkMock.BatchCount);
+        Assert.Equal(1, secondSinkMock.BatchCount);
+        Assert.Equal(0, newSinkMock.BatchCount);
+    }
+
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -460,6 +505,16 @@ public sealed class SignalSchedulerTests
     private SignalDefinition CreateSecondSignal(TimeSpan submitInterval, SignalSourceDefinition? source = null) =>
         new(Guid.NewGuid(), SignalName.Parse("Напряжение"), signal.Grid, submitInterval, source ?? signal.Source);
 
+    private async Task AssertBothSignalsPublishedOnScheduleAsync(DateTimeOffset start, SignalDefinition secondSignal,
+        SampleBatchSinkMock firstSinkMock, SampleBatchSinkMock secondSinkMock)
+    {
+        await AssertSecondWindowPublishedAsync(start, [firstSinkMock]);
+        var secondSignalBatch = await secondSinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(secondSignal.Id, secondSignalBatch.SignalId);
+        Assert.Equal(secondSignal.SubmitInterval, secondSignalBatch.Elapsed);
+        AssertWindowSamples(start, secondSignalBatch.Samples, windowIndex: 0, samplesPerWindow: SamplesPerWindow * 2);
+    }
+
     private async Task AssertSecondWindowPublishedAsync(DateTimeOffset start, IEnumerable<SampleBatchSinkMock> sinkMocks)
     {
         foreach (var sinkMock in sinkMocks)
@@ -483,14 +538,20 @@ public sealed class SignalSchedulerTests
         }
     }
 
-    private sealed class SampleSourceFactorySpy : ISampleSourceFactory
+    private sealed class SampleSourceFactorySpy(Guid? failOnCreateFor = null) : ISampleSourceFactory
     {
         private readonly SampleSourceFactory factory = new();
 
-        public List<(Guid SignalId, SampleSourceSpy SourceSpy)> CreateCalls { get; } = [];
+        public List<(Guid SignalId, SampleSourceSpy? SourceSpy)> CreateCalls { get; } = [];
 
         public ISampleSource Create(SignalDefinition signal)
         {
+            if (signal.Id == failOnCreateFor)
+            {
+                CreateCalls.Add((signal.Id, null));
+                throw new InvalidOperationException("Ошибка создания источника сигнала.");
+            }
+
             var sourceSpy = new SampleSourceSpy(factory.Create(signal));
             CreateCalls.Add((signal.Id, sourceSpy));
             return sourceSpy;
@@ -498,7 +559,7 @@ public sealed class SignalSchedulerTests
 
         public IEnumerable<long> GetValueCallsFor(Guid signalId) =>
             CreateCalls.Where(call => call.SignalId == signalId)
-                .SelectMany(call => call.SourceSpy.GetValueCalls);
+                .SelectMany(call => call.SourceSpy?.GetValueCalls ?? []);
     }
 
     private sealed class SampleSourceSpy(ISampleSource source) : ISampleSource
