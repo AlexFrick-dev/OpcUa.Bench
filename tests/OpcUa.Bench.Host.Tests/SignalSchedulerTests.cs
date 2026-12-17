@@ -23,6 +23,8 @@ namespace OpcUa.Bench.Host.Tests;
 /// ApplyAsync завершается успешно только после возврата из Submit.
 /// Если в 75 мс отключить одного из двух получателей, после завершения ApplyAsync
 /// планировщик вызывает Submit в 100 и 150 мс только для оставшегося получателя.
+/// Повторное применение той же конфигурации в 75 мс не вызывает внеочередной публикации.
+/// В 100 мс планировщик передаёт отсчёты за 50, 60, 70, 80 и 90 мс со значениями от 5 до 9.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -111,12 +113,7 @@ public sealed class SignalSchedulerTests
         Assert.Equal(signal.Id, first.SignalId);
         Assert.Equal(signal.Id, second.SignalId);
         Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, sourceSpy.GetValueCalls.Order());
-        Assert.Equal(SamplesPerWindow, first.Samples.Length);
-        for (int i = 0; i < SamplesPerWindow; i++)
-        {
-            Assert.Equal(start.AddMilliseconds(i * SampleStepMs), first.Samples[i].SourceTimestamp);
-            Assert.Equal(i, first.Samples[i].Value.AsDouble(), 8);
-        }
+        AssertWindowSamples(start, first.Samples, windowIndex: 0);
         Assert.Equal(first.Samples, second.Samples);
     }
 
@@ -150,7 +147,7 @@ public sealed class SignalSchedulerTests
         Assert.Equal(expectedSubmit, (first.SignalId, first.Elapsed));
         Assert.Equal(expectedSubmit, (second.SignalId, second.Elapsed));
 
-        AssertSecondWindowSamples(start, second.Samples);
+        AssertWindowSamples(start, second.Samples, windowIndex: 1);
         Assert.Equal(first.Samples, second.Samples);
     }
 
@@ -182,7 +179,7 @@ public sealed class SignalSchedulerTests
             var batch = await sinkMock.ReadSubmitWithSamplesAsync();
             Assert.Equal(signal.Id, batch.SignalId);
             Assert.Equal(signal.SubmitInterval * 2, batch.Elapsed);
-            AssertSecondWindowSamples(start, batch.Samples);
+            AssertWindowSamples(start, batch.Samples, windowIndex: 1);
         }
 
         await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
@@ -280,6 +277,34 @@ public sealed class SignalSchedulerTests
         Assert.Equal(1, removedSinkMock.BatchCount);
     }
 
+    [Fact]
+    public async Task ReapplyingSameConfigurationPreservesSchedule()
+    {
+        var time = new FakeTimeProvider();
+        var start = time.GetUtcNow();
+        var halfWindow = signal.SubmitInterval / 2;
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        var sinkMock = new SampleBatchSinkMock(time);
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        time.Advance(signal.SubmitInterval);
+        var first = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal((signal.Id, signal.SubmitInterval), (first.SignalId, first.Elapsed));
+        AssertWindowSamples(start, first.Samples, windowIndex: 0);
+
+        time.Advance(halfWindow);
+        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        Assert.Equal(1, sinkMock.BatchCount);
+
+        time.Advance(halfWindow);
+        var second = await sinkMock.ReadSubmitWithSamplesAsync();
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+
+        Assert.Equal(2, sinkMock.BatchCount);
+        Assert.Equal((signal.Id, signal.SubmitInterval * 2), (second.SignalId, second.Elapsed));
+        AssertWindowSamples(start, second.Samples, windowIndex: 1);
+    }
+
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -302,12 +327,12 @@ public sealed class SignalSchedulerTests
         Assert.Equal(1, sinkMock.BatchCount);
     }
 
-    private static void AssertSecondWindowSamples(DateTimeOffset start, SignalSample[] samples)
+    private static void AssertWindowSamples(DateTimeOffset start, SignalSample[] samples, int windowIndex)
     {
         Assert.Equal(SamplesPerWindow, samples.Length);
         for (int i = 0; i < SamplesPerWindow; i++)
         {
-            int sampleIndex = SamplesPerWindow + i;
+            int sampleIndex = windowIndex * SamplesPerWindow + i;
             Assert.Equal(start.AddMilliseconds(sampleIndex * SampleStepMs), samples[i].SourceTimestamp);
             Assert.Equal(sampleIndex, samples[i].Value.AsDouble(), 8);
         }
