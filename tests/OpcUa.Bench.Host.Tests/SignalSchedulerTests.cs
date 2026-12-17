@@ -30,6 +30,8 @@ namespace OpcUa.Bench.Host.Tests;
 /// После пустого пакета в 75 мс оба сигнала сохраняют свои расписания и получателей.
 /// В 100 мс планировщик передаёт вторую пачку из пяти отсчётов первого сигнала
 /// и первую пачку из десяти отсчётов второго сигнала.
+/// Если для сигнала без расписания передать пустой список получателей, планировщик
+/// не создаёт для него источник и продолжает публиковать действующий сигнал по расписанию.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -68,8 +70,7 @@ public sealed class SignalSchedulerTests
     {
         var time = new FakeTimeProvider();
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
-        var secondSignal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Напряжение"),
-            signal.Grid, signal.SubmitInterval * 2, signal.Source);
+        var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
 
@@ -100,9 +101,8 @@ public sealed class SignalSchedulerTests
     {
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
-        var sourceSpy = new SampleSourceSpy(new SampleSourceFactory().Create(signal));
-        var factoryStub = new SampleSourceFactoryStub(signal.Id, sourceSpy);
-        await using var scheduler = new SignalScheduler(factoryStub, time);
+        var factorySpy = new SampleSourceFactorySpy();
+        await using var scheduler = new SignalScheduler(factorySpy, time);
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
 
@@ -117,7 +117,7 @@ public sealed class SignalSchedulerTests
         Assert.Equal(1, secondSinkMock.BatchCount);
         Assert.Equal(signal.Id, first.SignalId);
         Assert.Equal(signal.Id, second.SignalId);
-        Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, sourceSpy.GetValueCalls.Order());
+        Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, factorySpy.GetValueCallsFor(signal.Id).Order());
         AssertWindowSamples(start, first.Samples, windowIndex: 0);
         Assert.Equal(first.Samples, second.Samples);
     }
@@ -191,11 +191,9 @@ public sealed class SignalSchedulerTests
     {
         var time = new FakeTimeProvider();
         var halfWindow = signal.SubmitInterval / 2;
-        var controlSignal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Напряжение"),
-            signal.Grid, signal.SubmitInterval * 2 + halfWindow, signal.Source);
-        var sourceSpy = new SampleSourceSpy(new SampleSourceFactory().Create(signal));
-        var factoryStub = new SampleSourceFactoryStub(signal.Id, sourceSpy);
-        await using var scheduler = new SignalScheduler(factoryStub, time);
+        var controlSignal = CreateSecondSignal(signal.SubmitInterval * 2 + halfWindow);
+        var factorySpy = new SampleSourceFactorySpy();
+        await using var scheduler = new SignalScheduler(factorySpy, time);
         var sinkMock = new SampleBatchSinkMock(time);
         var controlSinkMock = new SampleBatchSinkMock(time);
 
@@ -215,7 +213,7 @@ public sealed class SignalSchedulerTests
         var control = await controlSinkMock.ReadSubmitAsync();
         Assert.Equal((controlSignal.Id, controlSignal.SubmitInterval), (control.SignalId, control.Elapsed));
         Assert.Equal(1, sinkMock.BatchCount);
-        Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, sourceSpy.GetValueCalls.Order());
+        Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, factorySpy.GetValueCallsFor(signal.Id).Order());
     }
 
     [Fact]
@@ -310,8 +308,7 @@ public sealed class SignalSchedulerTests
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        var removedSignal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Напряжение"),
-            signal.Grid, signal.SubmitInterval, signal.Source);
+        var removedSignal = CreateSecondSignal(signal.SubmitInterval);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
         var remainingSinkMocks = new[] { new SampleBatchSinkMock(time), new SampleBatchSinkMock(time) };
         var removedSinkMock = new SampleBatchSinkMock(time);
@@ -343,8 +340,7 @@ public sealed class SignalSchedulerTests
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        var secondSignal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Напряжение"),
-            signal.Grid, signal.SubmitInterval * 2, signal.Source);
+        var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
@@ -376,6 +372,33 @@ public sealed class SignalSchedulerTests
         Assert.Equal(1, secondSinkMock.BatchCount);
     }
 
+    [Fact]
+    public async Task RemovingUnscheduledSignalLeavesPublicationsUnchanged()
+    {
+        var time = new FakeTimeProvider();
+        var start = time.GetUtcNow();
+        var halfWindow = signal.SubmitInterval / 2;
+        var unscheduledSignal = CreateSecondSignal(signal.SubmitInterval);
+        var factorySpy = new SampleSourceFactorySpy();
+        await using var scheduler = new SignalScheduler(factorySpy, time);
+        var sinkMock = new SampleBatchSinkMock(time);
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        time.Advance(signal.SubmitInterval);
+        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
+
+        time.Advance(halfWindow);
+        await scheduler.ApplyAsync([new SignalPublication(unscheduledSignal, [])], default);
+        Assert.Equal(1, sinkMock.BatchCount);
+
+        time.Advance(halfWindow);
+        await AssertSecondWindowPublishedAsync(start, [sinkMock]);
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        Assert.Equal(2, sinkMock.BatchCount);
+        Assert.DoesNotContain(factorySpy.CreateCalls, call => call.SignalId == unscheduledSignal.Id);
+    }
+
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -397,6 +420,9 @@ public sealed class SignalSchedulerTests
         await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
         Assert.Equal(1, sinkMock.BatchCount);
     }
+
+    private SignalDefinition CreateSecondSignal(TimeSpan submitInterval) =>
+        new(Guid.NewGuid(), SignalName.Parse("Напряжение"), signal.Grid, submitInterval, signal.Source);
 
     private async Task AssertSecondWindowPublishedAsync(DateTimeOffset start, IEnumerable<SampleBatchSinkMock> sinkMocks)
     {
@@ -421,10 +447,22 @@ public sealed class SignalSchedulerTests
         }
     }
 
-    private sealed class SampleSourceFactoryStub(Guid signalId, ISampleSource source) : ISampleSourceFactory
+    private sealed class SampleSourceFactorySpy : ISampleSourceFactory
     {
-        public ISampleSource Create(SignalDefinition signal) =>
-            signal.Id == signalId ? source : new SampleSourceFactory().Create(signal);
+        private readonly SampleSourceFactory factory = new();
+
+        public List<(Guid SignalId, SampleSourceSpy SourceSpy)> CreateCalls { get; } = [];
+
+        public ISampleSource Create(SignalDefinition signal)
+        {
+            var sourceSpy = new SampleSourceSpy(factory.Create(signal));
+            CreateCalls.Add((signal.Id, sourceSpy));
+            return sourceSpy;
+        }
+
+        public IEnumerable<long> GetValueCallsFor(Guid signalId) =>
+            CreateCalls.Where(call => call.SignalId == signalId)
+                .SelectMany(call => call.SourceSpy.GetValueCalls);
     }
 
     private sealed class SampleSourceSpy(ISampleSource source) : ISampleSource
