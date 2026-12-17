@@ -25,6 +25,8 @@ namespace OpcUa.Bench.Host.Tests;
 /// планировщик вызывает Submit в 100 и 150 мс только для оставшегося получателя.
 /// Повторное применение той же конфигурации в 75 мс не вызывает внеочередной публикации.
 /// В 100 мс планировщик передаёт отсчёты за 50, 60, 70, 80 и 90 мс со значениями от 5 до 9.
+/// Если в 75 мс отключить сигнал B, пропустив в пакете сигнал A, то в 100 мс
+/// планировщик передаёт обоим получателям сигнала A полную пачку за окно [50, 100) мс.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -174,13 +176,7 @@ public sealed class SignalSchedulerTests
         Assert.All(allSinkMocks, sinkMock => Assert.Equal(1, sinkMock.BatchCount));
 
         time.Advance(halfWindow);
-        foreach (var sinkMock in remainingSinkMocks)
-        {
-            var batch = await sinkMock.ReadSubmitWithSamplesAsync();
-            Assert.Equal(signal.Id, batch.SignalId);
-            Assert.Equal(signal.SubmitInterval * 2, batch.Elapsed);
-            AssertWindowSamples(start, batch.Samples, windowIndex: 1);
-        }
+        await AssertSecondWindowPublishedAsync(start, remainingSinkMocks);
 
         await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
         Assert.All(remainingSinkMocks, sinkMock => Assert.Equal(2, sinkMock.BatchCount));
@@ -305,6 +301,39 @@ public sealed class SignalSchedulerTests
         AssertWindowSamples(start, second.Samples, windowIndex: 1);
     }
 
+    [Fact]
+    public async Task SignalOmittedFromBatchKeepsItsScheduleAndSinks()
+    {
+        var time = new FakeTimeProvider();
+        var start = time.GetUtcNow();
+        var halfWindow = signal.SubmitInterval / 2;
+        var removedSignal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Напряжение"),
+            signal.Grid, signal.SubmitInterval, signal.Source);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        var remainingSinkMocks = new[] { new SampleBatchSinkMock(time), new SampleBatchSinkMock(time) };
+        var removedSinkMock = new SampleBatchSinkMock(time);
+
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, remainingSinkMocks),
+            new SignalPublication(removedSignal, [removedSinkMock])
+        ], default);
+        time.Advance(signal.SubmitInterval);
+        foreach (var sinkMock in remainingSinkMocks)
+            Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
+        Assert.Equal((removedSignal.Id, SamplesPerWindow, signal.SubmitInterval),
+            await removedSinkMock.ReadSubmitAsync());
+
+        time.Advance(halfWindow);
+        await scheduler.ApplyAsync([new SignalPublication(removedSignal, [])], default);
+
+        time.Advance(halfWindow);
+        await AssertSecondWindowPublishedAsync(start, remainingSinkMocks);
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        Assert.All(remainingSinkMocks, sinkMock => Assert.Equal(2, sinkMock.BatchCount));
+        Assert.Equal(1, removedSinkMock.BatchCount);
+    }
+
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -325,6 +354,17 @@ public sealed class SignalSchedulerTests
 
         await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
         Assert.Equal(1, sinkMock.BatchCount);
+    }
+
+    private async Task AssertSecondWindowPublishedAsync(DateTimeOffset start, IEnumerable<SampleBatchSinkMock> sinkMocks)
+    {
+        foreach (var sinkMock in sinkMocks)
+        {
+            var batch = await sinkMock.ReadSubmitWithSamplesAsync();
+            Assert.Equal(signal.Id, batch.SignalId);
+            Assert.Equal(signal.SubmitInterval * 2, batch.Elapsed);
+            AssertWindowSamples(start, batch.Samples, windowIndex: 1);
+        }
     }
 
     private static void AssertWindowSamples(DateTimeOffset start, SignalSample[] samples, int windowIndex)
