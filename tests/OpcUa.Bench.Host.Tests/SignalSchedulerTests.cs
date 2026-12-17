@@ -32,6 +32,9 @@ namespace OpcUa.Bench.Host.Tests;
 /// и первую пачку из десяти отсчётов второго сигнала.
 /// Если для сигнала без расписания передать пустой список получателей, планировщик
 /// не создаёт для него источник и продолжает публиковать действующий сигнал по расписанию.
+/// Если в одном пакете для двух сигналов указан один получатель, планировщик вызывает
+/// у него Submit отдельно для каждого сигнала. Например, в 50 мс он передаёт
+/// значения от 0 до 4 для первого сигнала и от 10 до 14 для второго.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -399,6 +402,39 @@ public sealed class SignalSchedulerTests
         Assert.DoesNotContain(factorySpy.CreateCalls, call => call.SignalId == unscheduledSignal.Id);
     }
 
+    [Fact]
+    public async Task SameSinkReceivesSeparateBatchesForTwoSignalsAppliedTogether()
+    {
+        var time = new FakeTimeProvider();
+        var start = time.GetUtcNow();
+        var secondSignal = CreateSecondSignal(signal.SubmitInterval, new SawSourceDefinition(Amplitude: 5, Offset: 15));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        var sinkMock = new SampleBatchSinkMock(time);
+
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, [sinkMock]),
+            new SignalPublication(secondSignal, [sinkMock])
+        ], default);
+        time.Advance(signal.SubmitInterval);
+
+        var submitCalls = new[]
+        {
+            await sinkMock.ReadSubmitWithSamplesAsync(),
+            await sinkMock.ReadSubmitWithSamplesAsync()
+        };
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, []),
+            new SignalPublication(secondSignal, [])
+        ], default);
+
+        Assert.Equal(2, sinkMock.BatchCount);
+        Assert.All(submitCalls, call => Assert.Equal(signal.SubmitInterval, call.Elapsed));
+        var firstSignalBatch = Assert.Single(submitCalls, call => call.SignalId == signal.Id);
+        var secondSignalBatch = Assert.Single(submitCalls, call => call.SignalId == secondSignal.Id);
+        AssertWindowSamples(start, firstSignalBatch.Samples, windowIndex: 0);
+        AssertWindowSamples(start, secondSignalBatch.Samples, windowIndex: 0, valueOffset: 10);
+    }
+
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -421,8 +457,8 @@ public sealed class SignalSchedulerTests
         Assert.Equal(1, sinkMock.BatchCount);
     }
 
-    private SignalDefinition CreateSecondSignal(TimeSpan submitInterval) =>
-        new(Guid.NewGuid(), SignalName.Parse("Напряжение"), signal.Grid, submitInterval, signal.Source);
+    private SignalDefinition CreateSecondSignal(TimeSpan submitInterval, SignalSourceDefinition? source = null) =>
+        new(Guid.NewGuid(), SignalName.Parse("Напряжение"), signal.Grid, submitInterval, source ?? signal.Source);
 
     private async Task AssertSecondWindowPublishedAsync(DateTimeOffset start, IEnumerable<SampleBatchSinkMock> sinkMocks)
     {
@@ -436,14 +472,14 @@ public sealed class SignalSchedulerTests
     }
 
     private static void AssertWindowSamples(DateTimeOffset start, SignalSample[] samples, int windowIndex,
-        int samplesPerWindow = SamplesPerWindow)
+        int samplesPerWindow = SamplesPerWindow, int valueOffset = 0)
     {
         Assert.Equal(samplesPerWindow, samples.Length);
         for (int i = 0; i < samplesPerWindow; i++)
         {
             int sampleIndex = windowIndex * samplesPerWindow + i;
             Assert.Equal(start.AddMilliseconds(sampleIndex * SampleStepMs), samples[i].SourceTimestamp);
-            Assert.Equal(sampleIndex, samples[i].Value.AsDouble(), 8);
+            Assert.Equal(sampleIndex + valueOffset, samples[i].Value.AsDouble(), 8);
         }
     }
 
