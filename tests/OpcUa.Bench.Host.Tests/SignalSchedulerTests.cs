@@ -19,6 +19,8 @@ namespace OpcUa.Bench.Host.Tests;
 /// Если в 75 мс отключить последнего получателя, планировщик отбрасывает отсчёты
 /// за 50, 60 и 70 мс без внеочередной публикации. В 100 мс он не вычисляет
 /// и не передаёт следующую пачку этого сигнала.
+/// Если при отключении последнего получателя ещё выполняется Submit,
+/// ApplyAsync завершается успешно только после возврата из Submit.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -27,6 +29,7 @@ public sealed class SignalSchedulerTests
     private const int SubmitIntervalMs = 50;
     private const int SampleStepMs = 10;
     private const int SamplesPerWindow = SubmitIntervalMs / SampleStepMs;
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
     private readonly SignalDefinition signal = new(Guid.NewGuid(), SignalName.Parse("Ток"),
         new SignalGrid(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(SampleStepMs)),
@@ -217,6 +220,33 @@ public sealed class SignalSchedulerTests
         Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, sourceSpy.GetValueCalls.Order());
     }
 
+    [Fact]
+    public async Task RemovingLastSinkWaitsForInProgressSubmit()
+    {
+        var time = new FakeTimeProvider();
+        using var allowSubmitToReturn = new ManualResetEventSlim();
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        var sinkMock = new SampleBatchSinkMock(time, allowSubmitToReturn);
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+
+        Task removal;
+        try
+        {
+            time.Advance(signal.SubmitInterval);
+            Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
+
+            removal = scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+            Assert.False(removal.IsCompleted);
+        }
+        finally
+        {
+            allowSubmitToReturn.Set();
+        }
+
+        await removal.WaitAsync(TestTimeout);
+    }
+
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -267,7 +297,8 @@ public sealed class SignalSchedulerTests
         }
     }
 
-    private sealed class SampleBatchSinkMock(TimeProvider time) : ISampleBatchSink
+    private sealed class SampleBatchSinkMock(TimeProvider time, ManualResetEventSlim? allowSubmitToReturn = null)
+        : ISampleBatchSink
     {
         private readonly long start = time.GetTimestamp();
         private readonly Channel<(Guid SignalId, SignalSample[] Samples, TimeSpan Elapsed)> submitCalls =
@@ -280,6 +311,8 @@ public sealed class SignalSchedulerTests
         {
             Interlocked.Increment(ref batchCount);
             submitCalls.Writer.TryWrite((signalId, samples.ToArray(), time.GetElapsedTime(start)));
+            if (allowSubmitToReturn is not null && !allowSubmitToReturn.Wait(TestTimeout))
+                throw new TimeoutException("Тест не разрешил завершить Submit.");
         }
 
         public async Task<(Guid SignalId, int Count)> ReadBatchAsync()
@@ -295,6 +328,6 @@ public sealed class SignalSchedulerTests
         }
 
         public Task<(Guid SignalId, SignalSample[] Samples, TimeSpan Elapsed)> ReadSubmitWithSamplesAsync()
-            => submitCalls.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            => submitCalls.Reader.ReadAsync().AsTask().WaitAsync(TestTimeout);
     }
 }
