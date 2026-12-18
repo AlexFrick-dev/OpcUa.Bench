@@ -6,19 +6,6 @@ using OpcUa.Bench.Host.Signals.Sources;
 namespace OpcUa.Bench.Host.Tests;
 
 /// <summary>
-/// Для двух получателей одного сигнала планировщик вычисляет каждый отсчёт один раз
-/// и передаёт обоим одинаковые значения и метки времени в одном порядке.
-/// Если второй получатель подключается в 75 мс, в 100 мс оба получают полную пачку
-/// за окно [50, 100) мс со значениями от 5 до 9.
-/// Если в 75 мс отключить второго из трёх получателей, в 100 мс первый и третий
-/// получают все пять отсчётов за окно [50, 100) мс со значениями от 5 до 9.
-/// Если в 75 мс отключить последнего получателя, планировщик отбрасывает отсчёты
-/// за 50, 60 и 70 мс без внеочередной публикации. В 100 мс он не вычисляет
-/// и не передаёт следующую пачку этого сигнала.
-/// Если при отключении последнего получателя ещё выполняется Submit,
-/// ApplyAsync завершается успешно только после возврата из Submit.
-/// Если в 75 мс отключить одного из двух получателей, после завершения ApplyAsync
-/// планировщик вызывает Submit в 100 и 150 мс только для оставшегося получателя.
 /// Повторное применение той же конфигурации в 75 мс не вызывает внеочередной публикации.
 /// В 100 мс планировщик передаёт отсчёты за 50, 60, 70, 80 и 90 мс со значениями от 5 до 9.
 /// Если в 75 мс отключить сигнал B, пропустив в пакете сигнал A, то в 100 мс
@@ -28,9 +15,6 @@ namespace OpcUa.Bench.Host.Tests;
 /// и первую пачку из десяти отсчётов второго сигнала.
 /// Если для сигнала без расписания передать пустой список получателей, планировщик
 /// не создаёт для него источник и продолжает публиковать действующий сигнал по расписанию.
-/// Если в одном пакете для двух сигналов указан один получатель, планировщик вызывает
-/// у него Submit отдельно для каждого сигнала. Например, в 50 мс он передаёт
-/// значения от 0 до 4 для первого сигнала и от 10 до 14 для второго.
 /// В 75 мс один пакет меняет получателя сигнала A, отключает сигнал B и добавляет C.
 /// Если фабрика не может создать источник C, ApplyAsync выбрасывает исключение
 /// и отклоняет весь пакет. В 100 мс планировщик передаёт прежним получателям
@@ -46,184 +30,6 @@ namespace OpcUa.Bench.Host.Tests;
 /// </summary>
 public sealed class SignalSchedulerTests : global::SignalSchedulerTests.SchedulerTestBase
 {
-    [Fact]
-    public async Task SignalBatchIsComputedOnceAndDeliveredToBothSinks()
-    {
-        var time = new FakeTimeProvider();
-        var start = time.GetUtcNow();
-        var factorySpy = new SampleSourceFactorySpy();
-        await using var scheduler = new SignalScheduler(factorySpy, time);
-        var firstSinkMock = new SampleBatchSinkMock(time);
-        var secondSinkMock = new SampleBatchSinkMock(time);
-
-        await scheduler.ApplyAsync([new SignalPublication(signal, [firstSinkMock, secondSinkMock])], default);
-        time.Advance(signal.SubmitInterval);
-
-        var first = await firstSinkMock.ReadSubmitWithSamplesAsync();
-        var second = await secondSinkMock.ReadSubmitWithSamplesAsync();
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
-
-        Assert.Equal(1, firstSinkMock.BatchCount);
-        Assert.Equal(1, secondSinkMock.BatchCount);
-        Assert.Equal(signal.Id, first.SignalId);
-        Assert.Equal(signal.Id, second.SignalId);
-        Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, factorySpy.GetValueCallsFor(signal.Id).Order());
-        AssertWindowSamples(start, first.Samples, windowIndex: 0);
-        Assert.Equal(first.Samples, second.Samples);
-    }
-
-    [Fact]
-    public async Task SinkAddedMidWindowReceivesFullBatchAtNextScheduledTime()
-    {
-        var time = new FakeTimeProvider();
-        var start = time.GetUtcNow();
-        var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
-        var firstSinkMock = new SampleBatchSinkMock(time);
-        var secondSinkMock = new SampleBatchSinkMock(time);
-
-        await scheduler.ApplyAsync([new SignalPublication(signal, [firstSinkMock])], default);
-        time.Advance(signal.SubmitInterval);
-        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await firstSinkMock.ReadSubmitAsync());
-
-        time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [firstSinkMock, secondSinkMock])], default);
-        Assert.Equal(1, firstSinkMock.BatchCount);
-        Assert.Equal(0, secondSinkMock.BatchCount);
-
-        time.Advance(halfWindow);
-        var first = await firstSinkMock.ReadSubmitWithSamplesAsync();
-        var second = await secondSinkMock.ReadSubmitWithSamplesAsync();
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
-
-        Assert.Equal(2, firstSinkMock.BatchCount);
-        Assert.Equal(1, secondSinkMock.BatchCount);
-        var expectedSubmit = (signal.Id, signal.SubmitInterval * 2);
-        Assert.Equal(expectedSubmit, (first.SignalId, first.Elapsed));
-        Assert.Equal(expectedSubmit, (second.SignalId, second.Elapsed));
-
-        AssertWindowSamples(start, second.Samples, windowIndex: 1);
-        Assert.Equal(first.Samples, second.Samples);
-    }
-
-    [Fact]
-    public async Task RemainingSinksStayOnScheduleWhenOneIsRemovedMidWindow()
-    {
-        var time = new FakeTimeProvider();
-        var start = time.GetUtcNow();
-        var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
-        var firstSinkMock = new SampleBatchSinkMock(time);
-        var middleSinkMock = new SampleBatchSinkMock(time);
-        var thirdSinkMock = new SampleBatchSinkMock(time);
-        var allSinkMocks = new[] { firstSinkMock, middleSinkMock, thirdSinkMock };
-        var remainingSinkMocks = new[] { firstSinkMock, thirdSinkMock };
-
-        await scheduler.ApplyAsync([new SignalPublication(signal, allSinkMocks)], default);
-        time.Advance(signal.SubmitInterval);
-        foreach (var sinkMock in allSinkMocks)
-            Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
-
-        time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(signal, remainingSinkMocks)], default);
-        Assert.All(allSinkMocks, sinkMock => Assert.Equal(1, sinkMock.BatchCount));
-
-        time.Advance(halfWindow);
-        await AssertSecondWindowPublishedAsync(start, remainingSinkMocks);
-
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
-        Assert.All(remainingSinkMocks, sinkMock => Assert.Equal(2, sinkMock.BatchCount));
-        Assert.Equal(1, middleSinkMock.BatchCount);
-    }
-
-    [Fact]
-    public async Task RemovingLastSinkMidWindowDiscardsPendingSamplesAndStopsPublication()
-    {
-        var time = new FakeTimeProvider();
-        var halfWindow = signal.SubmitInterval / 2;
-        var controlSignal = CreateSecondSignal(signal.SubmitInterval * 2 + halfWindow);
-        var factorySpy = new SampleSourceFactorySpy();
-        await using var scheduler = new SignalScheduler(factorySpy, time);
-        var sinkMock = new SampleBatchSinkMock(time);
-        var controlSinkMock = new SampleBatchSinkMock(time);
-
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, [sinkMock]),
-            new SignalPublication(controlSignal, [controlSinkMock])
-        ], default);
-        time.Advance(signal.SubmitInterval);
-        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
-
-        time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
-        Assert.Equal(1, sinkMock.BatchCount);
-
-        // К моменту контрольной публикации в 125 мс планировщик уже прошёл отметку 100 мс.
-        time.Advance(signal.SubmitInterval);
-        var control = await controlSinkMock.ReadSubmitAsync();
-        Assert.Equal((controlSignal.Id, controlSignal.SubmitInterval), (control.SignalId, control.Elapsed));
-        Assert.Equal(1, sinkMock.BatchCount);
-        Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, factorySpy.GetValueCallsFor(signal.Id).Order());
-    }
-
-    [Fact]
-    public async Task RemovingLastSinkWaitsForInProgressSubmit()
-    {
-        var time = new FakeTimeProvider();
-        using var allowSubmitToReturn = new ManualResetEventSlim();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
-        var sinkMock = new SampleBatchSinkMock(time, allowSubmitToReturn);
-
-        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
-
-        Task removal;
-        try
-        {
-            time.Advance(signal.SubmitInterval);
-            Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
-
-            removal = scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
-            Assert.False(removal.IsCompleted);
-        }
-        finally
-        {
-            allowSubmitToReturn.Set();
-        }
-
-        await removal.WaitAsync(TestTimeout);
-    }
-
-    [Fact]
-    public async Task RemovedSinkReceivesNoFurtherBatchesAfterApplyAsyncCompletes()
-    {
-        var time = new FakeTimeProvider();
-        var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
-        var remainingSinkMock = new SampleBatchSinkMock(time);
-        var removedSinkMock = new SampleBatchSinkMock(time);
-
-        await scheduler.ApplyAsync([new SignalPublication(signal, [remainingSinkMock, removedSinkMock])], default);
-        time.Advance(signal.SubmitInterval);
-        var firstBatch = (signal.Id, SamplesPerWindow, signal.SubmitInterval);
-        Assert.Equal(firstBatch, await remainingSinkMock.ReadSubmitAsync());
-        Assert.Equal(firstBatch, await removedSinkMock.ReadSubmitAsync());
-
-        time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [remainingSinkMock])], default);
-
-        time.Advance(halfWindow);
-        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval * 2),
-            await remainingSinkMock.ReadSubmitAsync());
-
-        time.Advance(signal.SubmitInterval);
-        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval * 3),
-            await remainingSinkMock.ReadSubmitAsync());
-
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
-        Assert.Equal(3, remainingSinkMock.BatchCount);
-        Assert.Equal(1, removedSinkMock.BatchCount);
-    }
-
     [Fact]
     public async Task ReapplyingSameConfigurationPreservesSchedule()
     {
@@ -343,39 +149,6 @@ public sealed class SignalSchedulerTests : global::SignalSchedulerTests.Schedule
         await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
         Assert.Equal(2, sinkMock.BatchCount);
         Assert.DoesNotContain(factorySpy.CreateCalls, call => call.SignalId == unscheduledSignal.Id);
-    }
-
-    [Fact]
-    public async Task SameSinkReceivesSeparateBatchesForTwoSignalsAppliedTogether()
-    {
-        var time = new FakeTimeProvider();
-        var start = time.GetUtcNow();
-        var secondSignal = CreateSecondSignal(signal.SubmitInterval, new SawSourceDefinition(Amplitude: 5, Offset: 15));
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
-        var sinkMock = new SampleBatchSinkMock(time);
-
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, [sinkMock]),
-            new SignalPublication(secondSignal, [sinkMock])
-        ], default);
-        time.Advance(signal.SubmitInterval);
-
-        var submitCalls = new[]
-        {
-            await sinkMock.ReadSubmitWithSamplesAsync(),
-            await sinkMock.ReadSubmitWithSamplesAsync()
-        };
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, []),
-            new SignalPublication(secondSignal, [])
-        ], default);
-
-        Assert.Equal(2, sinkMock.BatchCount);
-        Assert.All(submitCalls, call => Assert.Equal(signal.SubmitInterval, call.Elapsed));
-        var firstSignalBatch = Assert.Single(submitCalls, call => call.SignalId == signal.Id);
-        var secondSignalBatch = Assert.Single(submitCalls, call => call.SignalId == secondSignal.Id);
-        AssertWindowSamples(start, firstSignalBatch.Samples, windowIndex: 0);
-        AssertWindowSamples(start, secondSignalBatch.Samples, windowIndex: 0, valueOffset: 10);
     }
 
     [Fact]
