@@ -1,21 +1,16 @@
 using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
-using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace OpcUa.Bench.Host.Tests;
+namespace SignalSchedulerTests;
 
 /// <summary>
-/// При отмене до вызова, в очереди или во время создания последнего источника
-/// ApplyAsync выбрасывает OperationCanceledException и отклоняет весь пакет.
-/// Принятая в 75 мс смена получателя сохраняется. В 100 мс планировщик передаёт
-/// полную пачку за окно [50, 100) мс только новому получателю этого сигнала.
-/// Отмена в очереди также не мешает предыдущему вызову добавить второй сигнал.
-/// Отмена токена сразу после успешного завершения ApplyAsync в 75 мс сохраняет
-/// смену получателя. В 100 мс планировщик передаёт только новому получателю
-/// отсчёты за 50, 60, 70, 80 и 90 мс со значениями от 5 до 9.
+/// При отмене до вызова, в очереди или во время создания источника ApplyAsync
+/// выбрасывает OperationCanceledException и отклоняет весь пакет. Предыдущие изменения
+/// остаются в силе. Отмена токена после успешного завершения ApplyAsync сохраняет
+/// принятую смену получателя и расписание публикации.
 /// </summary>
-public sealed class SignalSchedulerTests : global::SignalSchedulerTests.SchedulerTestBase
+public sealed class ApplyCancellationTests : SchedulerTestBase
 {
     [Fact]
     public async Task CancellationBeforeApplyPreservesAcceptedSinkChange()
