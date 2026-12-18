@@ -31,3 +31,11 @@ jobs:
           cache-dependency-path: src/OpcUa.Bench.Web/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  archtale-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: AlexFrick-dev/Archtale@759a37103668fef2af7761cf03fac07a0ac4e63e
+        with:
+          path: doc
