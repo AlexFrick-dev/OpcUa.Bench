@@ -48,4 +48,16 @@ public sealed class SetDeadlineTests
 
         Assert.Equal(TimeSpan.FromMilliseconds(100), await ReadWakeupAsync());
     }
+
+    [Fact]
+    public void SetDeadlineDoesNotTriggerBeforeDeadline()
+    {
+        var clock = new PublicationClock(timeFake);
+        using var timer = CreateTimer(clock);
+
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+        timeFake.Advance(TimeSpan.FromMilliseconds(99));
+
+        Assert.False(wakeups.Reader.TryPeek(out _));
+    }
 }
