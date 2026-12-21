@@ -5,6 +5,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationClockTests;
 
 /// <summary>
 /// Для нулевой отметки GetTimestamp возвращает время создания часов в UTC.
+/// Для прошедшей отметки метод прибавляет переданное смещение ко времени создания часов.
 /// </summary>
 public sealed class GetTimestampTests
 {
@@ -18,5 +19,19 @@ public sealed class GetTimestampTests
         timeFake.Advance(TimeSpan.FromHours(1));
 
         Assert.Equal(start, clock.GetTimestamp(TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void GetTimestampForPastTimeReturnsSampleTime()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeFake = new FakeTimeProvider(start);
+        var clock = new PublicationClock(timeFake);
+        timeFake.Advance(TimeSpan.FromMilliseconds(110));
+
+        var timestamp = clock.GetTimestamp(TimeSpan.FromMilliseconds(80));
+
+        Assert.Equal(start.AddMilliseconds(80), timestamp);
+        Assert.Equal(TimeSpan.Zero, timestamp.Offset);
     }
 }
