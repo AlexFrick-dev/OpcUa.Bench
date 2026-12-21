@@ -8,6 +8,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// После освобождения таймера SetDeadline и Disable выбрасывают ObjectDisposedException.
 /// Таймер можно освободить до первой установки срока и после срабатывания.
 /// Dispose не дожидается завершения выполняющегося обработчика.
+/// Вызов, поставленный в очередь до Dispose, может выполниться после него без исключения.
 /// </summary>
 public sealed class DisposeTests
 {
@@ -146,5 +147,21 @@ public sealed class DisposeTests
         }
 
         Assert.True(await finished.Task.WaitAsync(TestTimeout));
+    }
+
+    [Fact]
+    public void PreviouslyQueuedCallbackIsSafeAfterDispose()
+    {
+        var queuedTimeFake = new QueuedTimeProviderFake();
+        var clock = new PublicationClock(queuedTimeFake);
+        var timer = clock.CreateTimer(() => { });
+        var deadline = TimeSpan.FromMilliseconds(100);
+        timer.SetDeadline(deadline);
+        queuedTimeFake.Advance(deadline);
+
+        timer.Dispose();
+        var exception = Record.Exception(queuedTimeFake.RunNextCallback);
+
+        Assert.Null(exception);
     }
 }
