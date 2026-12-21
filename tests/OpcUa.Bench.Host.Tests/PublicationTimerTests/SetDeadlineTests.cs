@@ -200,4 +200,20 @@ public sealed class SetDeadlineTests
         timeFake.Advance(TimeSpan.FromMilliseconds(50));
         Assert.False(wakeups.Reader.TryPeek(out _));
     }
+
+    [Fact]
+    public async Task SetDeadlineReplacesDeadlineWithLaterOne()
+    {
+        var clock = new PublicationClock(timeFake);
+        using var timer = CreateTimer(clock);
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+        timeFake.Advance(TimeSpan.FromMilliseconds(50));
+
+        timer.SetDeadline(TimeSpan.FromMilliseconds(150));
+        timeFake.Advance(TimeSpan.FromMilliseconds(50));
+        Assert.False(wakeups.Reader.TryPeek(out _));
+
+        timeFake.Advance(TimeSpan.FromMilliseconds(50));
+        Assert.Equal(TimeSpan.FromMilliseconds(150), await ReadWakeupAsync());
+    }
 }
