@@ -8,6 +8,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// PublicationTimer создаётся отключённым. SetDeadline задаёт или заменяет срок
 /// однократного пробуждения. Обработчик вызывается не раньше этого срока.
 /// Срок отсчитывается от создания часов, даже если таймер создан позже.
+/// При задержке 1,5 мс пробуждение через 1 мс было бы преждевременным.
 /// </summary>
 public sealed class SetDeadlineTests
 {
@@ -88,5 +89,21 @@ public sealed class SetDeadlineTests
         timeFake.Advance(deadline);
         timeFake.Advance(deadline);
         Assert.False(wakeups.Reader.TryPeek(out _));
+    }
+
+    [Fact]
+    public async Task SetDeadlineDoesNotRoundDownFractionalMilliseconds()
+    {
+        var clock = new PublicationClock(timeFake);
+        using var timer = CreateTimer(clock);
+        var deadline = TimeSpan.FromMilliseconds(100);
+        timeFake.Advance(TimeSpan.FromMilliseconds(98.5));
+
+        timer.SetDeadline(deadline);
+        timeFake.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.False(wakeups.Reader.TryPeek(out _));
+
+        timeFake.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.True(await ReadWakeupAsync() >= deadline);
     }
 }
