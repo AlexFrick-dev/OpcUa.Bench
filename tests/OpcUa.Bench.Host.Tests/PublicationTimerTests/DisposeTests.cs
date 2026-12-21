@@ -6,7 +6,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// <summary>
 /// Dispose отменяет ожидание и освобождает ресурсы таймера. Повторный вызов безопасен.
 /// После освобождения таймера SetDeadline и Disable выбрасывают ObjectDisposedException.
-/// Новый таймер можно освободить до первой установки срока.
+/// Таймер можно освободить до первой установки срока и после срабатывания.
 /// </summary>
 public sealed class DisposeTests
 {
@@ -41,6 +41,7 @@ public sealed class DisposeTests
         }
     }
 
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
     private readonly FakeTimeProvider timeFake = new();
 
     [Fact]
@@ -78,6 +79,22 @@ public sealed class DisposeTests
     {
         var clock = new PublicationClock(timeFake);
         var timer = clock.CreateTimer(() => { });
+
+        var exception = Record.Exception(timer.Dispose);
+
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public async Task DisposeAfterTimerHasFiredIsSafe()
+    {
+        var clock = new PublicationClock(timeFake);
+        var fired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timer = clock.CreateTimer(() => fired.TrySetResult());
+        var deadline = TimeSpan.FromMilliseconds(100);
+        timer.SetDeadline(deadline);
+        timeFake.Advance(deadline);
+        await fired.Task.WaitAsync(TestTimeout);
 
         var exception = Record.Exception(timer.Dispose);
 
