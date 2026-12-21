@@ -2,7 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace SignalSchedulerTests;
+namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
 /// <summary>
 /// При отмене до вызова, в очереди или во время создания источника ApplyAsync
@@ -16,7 +16,7 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
     public async Task CancellationBeforeApplyPreservesAcceptedSinkChange()
     {
         var time = new FakeTimeProvider();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var (start, originalSinkMock, currentSinkMock) = await ChangeSinkMidWindowAsync(scheduler, time);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.ApplyAsync(
@@ -46,7 +46,7 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
             if (!allowCreateToReturn.Wait(TestTimeout))
                 throw new TimeoutException("Тест не разрешил завершить Create.");
         });
-        await using var scheduler = new SignalScheduler(factorySpy, time);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
         var secondSinkMock = new SampleBatchSinkMock(time);
         var (start, originalSinkMock, currentSinkMock) = await ChangeSinkMidWindowAsync(scheduler, time);
 
@@ -96,7 +96,7 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
             if (definition.Id == secondSignal.Id)
                 cancellation.Cancel();
         });
-        await using var scheduler = new SignalScheduler(factorySpy, time);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
         var secondSinkMock = new SampleBatchSinkMock(time);
         var (start, originalSinkMock, currentSinkMock) = await ChangeSinkMidWindowAsync(scheduler, time);
 
@@ -119,7 +119,7 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
     {
         var time = new FakeTimeProvider();
         using var cancellation = new CancellationTokenSource();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
 
         var (start, originalSinkMock, currentSinkMock) =
             await ChangeSinkMidWindowAsync(scheduler, time, cancellation.Token);

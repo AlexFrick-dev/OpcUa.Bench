@@ -2,7 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace SignalSchedulerTests;
+namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
 /// <summary>
 /// Для каждого отсчёта сигнала планировщик вычисляет одно значение и передаёт его всем получателям.
@@ -20,7 +20,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var factorySpy = new SampleSourceFactorySpy();
-        await using var scheduler = new SignalScheduler(factorySpy, time);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
 
@@ -46,7 +46,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
 
@@ -80,7 +80,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var firstSinkMock = new SampleBatchSinkMock(time);
         var middleSinkMock = new SampleBatchSinkMock(time);
         var thirdSinkMock = new SampleBatchSinkMock(time);
@@ -111,7 +111,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase
         var halfWindow = signal.SubmitInterval / 2;
         var controlSignal = CreateSecondSignal(signal.SubmitInterval * 2 + halfWindow);
         var factorySpy = new SampleSourceFactorySpy();
-        await using var scheduler = new SignalScheduler(factorySpy, time);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
         var sinkMock = new SampleBatchSinkMock(time);
         var controlSinkMock = new SampleBatchSinkMock(time);
 
@@ -139,7 +139,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase
     {
         var time = new FakeTimeProvider();
         using var allowSubmitToReturn = new ManualResetEventSlim();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var sinkMock = new SampleBatchSinkMock(time, allowSubmitToReturn);
 
         await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
@@ -166,7 +166,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase
     {
         var time = new FakeTimeProvider();
         var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var remainingSinkMock = new SampleBatchSinkMock(time);
         var removedSinkMock = new SampleBatchSinkMock(time);
 
@@ -198,7 +198,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var secondSignal = CreateSecondSignal(signal.SubmitInterval, new SawSourceDefinition(Amplitude: 5, Offset: 15));
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var sinkMock = new SampleBatchSinkMock(time);
 
         await scheduler.ApplyAsync([
