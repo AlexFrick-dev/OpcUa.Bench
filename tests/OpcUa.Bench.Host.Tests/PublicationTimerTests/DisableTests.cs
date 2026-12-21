@@ -75,4 +75,21 @@ public sealed class DisableTests
 
         Assert.False(wakeups.Reader.TryPeek(out _));
     }
+
+    [Fact]
+    public async Task SetDeadlineReactivatesDisabledTimer()
+    {
+        using var timer = CreateTimer(timeFake);
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+        timeFake.Advance(TimeSpan.FromMilliseconds(50));
+        timer.Disable();
+        timeFake.Advance(TimeSpan.FromMilliseconds(70));
+
+        var newDeadline = TimeSpan.FromMilliseconds(150);
+        timer.SetDeadline(newDeadline);
+        timeFake.Advance(TimeSpan.FromMilliseconds(30));
+
+        Assert.Equal(newDeadline, await ReadWakeupAsync());
+        Assert.False(wakeups.Reader.TryPeek(out _));
+    }
 }
