@@ -14,6 +14,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// Пробуждение сохраняется, если срок наступил во время установки таймера.
 /// Повторная установка заменяет ожидаемый срок и сохраняет одно пробуждение.
 /// После срабатывания таймер можно установить снова.
+/// Обработчик прежнего срока, уже попавший в очередь, не отменяет новое пробуждение.
 /// </summary>
 public sealed class SetDeadlineTests
 {
@@ -32,6 +33,16 @@ public sealed class SetDeadlineTests
             }
             return timestamp;
         }
+    }
+
+    private sealed class QueuedTimeProviderFake : FakeTimeProvider
+    {
+        private readonly Queue<Action> callbacks = new();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(s => callbacks.Enqueue(() => callback(s)), state, dueTime, period);
+
+        public void RunNextCallback() => callbacks.Dequeue()();
     }
 
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
@@ -247,5 +258,30 @@ public sealed class SetDeadlineTests
         timeFake.Advance(TimeSpan.FromMilliseconds(50));
 
         Assert.Equal(TimeSpan.FromMilliseconds(150), await ReadWakeupAsync());
+    }
+
+    [Fact]
+    public async Task PreviousQueuedCallbackDoesNotCancelNewDeadline()
+    {
+        var queuedTimeFake = new QueuedTimeProviderFake();
+        var clock = new PublicationClock(queuedTimeFake);
+        using var timer = CreateTimer(clock);
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+        queuedTimeFake.Advance(TimeSpan.FromMilliseconds(100));
+
+        queuedTimeFake.Advance(TimeSpan.FromMilliseconds(1));
+        var newDeadline = TimeSpan.FromMilliseconds(200);
+        timer.SetDeadline(newDeadline);
+        queuedTimeFake.Advance(TimeSpan.FromMilliseconds(1));
+        queuedTimeFake.RunNextCallback();
+
+        queuedTimeFake.Advance(TimeSpan.FromMilliseconds(98));
+        queuedTimeFake.RunNextCallback();
+
+        // Уведомление по прежнему сроку допустимо, но новое пробуждение обязательно.
+        var wakeup = await ReadWakeupAsync();
+        if (wakeup < newDeadline)
+            wakeup = await ReadWakeupAsync();
+        Assert.Equal(newDeadline, wakeup);
     }
 }
