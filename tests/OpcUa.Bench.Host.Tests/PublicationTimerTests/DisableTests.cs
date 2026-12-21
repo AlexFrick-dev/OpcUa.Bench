@@ -7,6 +7,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// <summary>
 /// Disable отменяет ожидание. Повторное отключение безопасно.
 /// Следующий вызов SetDeadline снова активирует таймер.
+/// Новый таймер можно отключить до первой установки срока.
 /// </summary>
 public sealed class DisableTests
 {
@@ -28,6 +29,17 @@ public sealed class DisableTests
 
         timer.Disable();
         timeFake.Advance(TimeSpan.FromMilliseconds(50));
+
+        Assert.False(wakeups.Reader.TryPeek(out _));
+    }
+
+    [Fact]
+    public void DisableOnNewTimerIsSafe()
+    {
+        using var timer = CreateTimer(timeFake);
+
+        timer.Disable();
+        timeFake.Advance(TimeSpan.FromDays(1));
 
         Assert.False(wakeups.Reader.TryPeek(out _));
     }
