@@ -7,6 +7,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// Dispose отменяет ожидание и освобождает ресурсы таймера. Повторный вызов безопасен.
 /// После освобождения таймера SetDeadline и Disable выбрасывают ObjectDisposedException.
 /// Таймер можно освободить до первой установки срока и после срабатывания.
+/// Dispose не дожидается завершения выполняющегося обработчика.
 /// </summary>
 public sealed class DisposeTests
 {
@@ -112,5 +113,38 @@ public sealed class DisposeTests
         var exception = Record.Exception(timer.Dispose);
 
         Assert.Null(exception);
+    }
+
+    [Fact]
+    public async Task DisposeDoesNotWaitForRunningCallback()
+    {
+        var queuedTimeFake = new QueuedTimeProviderFake();
+        var clock = new PublicationClock(queuedTimeFake);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var allowReturn = new ManualResetEventSlim();
+        var timer = clock.CreateTimer(() =>
+        {
+            started.TrySetResult();
+            finished.TrySetResult(allowReturn.Wait(TestTimeout * 3));
+        });
+        var deadline = TimeSpan.FromMilliseconds(100);
+        timer.SetDeadline(deadline);
+        queuedTimeFake.Advance(deadline);
+
+        var dispatch = Task.Run(queuedTimeFake.RunNextCallback);
+        try
+        {
+            await started.Task.WaitAsync(TestTimeout);
+            await Task.Run(timer.Dispose).WaitAsync(TestTimeout);
+            Assert.False(finished.Task.IsCompleted);
+        }
+        finally
+        {
+            allowReturn.Set();
+            await dispatch.WaitAsync(TestTimeout);
+        }
+
+        Assert.True(await finished.Task.WaitAsync(TestTimeout));
     }
 }
