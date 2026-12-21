@@ -100,4 +100,17 @@ public sealed class DisposeTests
 
         Assert.Null(exception);
     }
+
+    [Fact]
+    public void DisposeCanBeCalledRepeatedly()
+    {
+        var clock = new PublicationClock(timeFake);
+        var timer = clock.CreateTimer(() => { });
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+        timer.Dispose();
+
+        var exception = Record.Exception(timer.Dispose);
+
+        Assert.Null(exception);
+    }
 }
