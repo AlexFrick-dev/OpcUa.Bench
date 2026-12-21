@@ -8,5 +8,9 @@ public sealed class PublicationClock(TimeProvider timeProvider)
 
     public TimeSpan Elapsed => timeProvider.GetElapsedTime(startTimestamp);
 
-    public DateTimeOffset GetTimestamp(TimeSpan elapsed) => throw new NotImplementedException();
+    public DateTimeOffset GetTimestamp(TimeSpan elapsed)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(elapsed, TimeSpan.Zero);
+        return StartedAt + elapsed;
+    }
 }
