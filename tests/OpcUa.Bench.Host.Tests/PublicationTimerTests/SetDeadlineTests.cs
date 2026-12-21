@@ -9,6 +9,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// однократного пробуждения. Обработчик вызывается не раньше этого срока.
 /// Срок отсчитывается от создания часов, даже если таймер создан позже.
 /// При задержке 1,5 мс пробуждение через 1 мс было бы преждевременным.
+/// Если срок уже наступил, пробуждение не требует дальнейшего продвижения времени.
 /// </summary>
 public sealed class SetDeadlineTests
 {
@@ -105,5 +106,18 @@ public sealed class SetDeadlineTests
 
         timeFake.Advance(TimeSpan.FromMilliseconds(1));
         Assert.True(await ReadWakeupAsync() >= deadline);
+    }
+
+    [Fact]
+    public async Task SetDeadlineTriggersImmediatelyWhenDeadlineEqualsElapsed()
+    {
+        var clock = new PublicationClock(timeFake);
+        using var timer = CreateTimer(clock);
+        var deadline = TimeSpan.FromMilliseconds(100);
+        timeFake.Advance(deadline);
+
+        timer.SetDeadline(deadline);
+
+        Assert.Equal(deadline, await ReadWakeupAsync());
     }
 }
