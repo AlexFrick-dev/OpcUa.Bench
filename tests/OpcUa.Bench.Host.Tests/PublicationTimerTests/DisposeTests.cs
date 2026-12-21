@@ -9,6 +9,37 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// </summary>
 public sealed class DisposeTests
 {
+    private sealed class TimeProviderSpy : FakeTimeProvider
+    {
+        public List<TimerSpy> CreateTimerCalls { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timerSpy = new TimerSpy(base.CreateTimer(callback, state, dueTime, period));
+            CreateTimerCalls.Add(timerSpy);
+            return timerSpy;
+        }
+    }
+
+    private sealed class TimerSpy(ITimer timer) : ITimer
+    {
+        public bool IsDisposed { get; private set; }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period) => timer.Change(dueTime, period);
+
+        public void Dispose()
+        {
+            timer.Dispose();
+            IsDisposed = true;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await timer.DisposeAsync();
+            IsDisposed = true;
+        }
+    }
+
     private readonly FakeTimeProvider timeFake = new();
 
     [Fact]
@@ -24,5 +55,20 @@ public sealed class DisposeTests
         timeFake.Advance(TimeSpan.FromMilliseconds(50));
 
         Assert.Equal(0, Volatile.Read(ref callbackCount));
+    }
+
+    [Fact]
+    public void DisposeReleasesUnderlyingTimer()
+    {
+        var timeSpy = new TimeProviderSpy();
+        var clock = new PublicationClock(timeSpy);
+        var timer = clock.CreateTimer(() => { });
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+        var timerSpy = Assert.Single(timeSpy.CreateTimerCalls);
+        Assert.False(timerSpy.IsDisposed);
+
+        timer.Dispose();
+
+        Assert.True(timerSpy.IsDisposed);
     }
 }
