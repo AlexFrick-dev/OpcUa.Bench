@@ -7,6 +7,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationClockTests;
 /// Для нулевой отметки GetTimestamp возвращает время создания часов в UTC.
 /// Для прошлых и будущих отметок метод прибавляет переданное смещение ко времени создания часов.
 /// При отрицательном смещении метод выбрасывает ArgumentOutOfRangeException.
+/// Верхняя граница результата DateTimeOffset.MaxValue включена в допустимый диапазон.
 /// </summary>
 public sealed class GetTimestampTests
 {
@@ -56,5 +57,16 @@ public sealed class GetTimestampTests
         var clock = new PublicationClock(timeFake);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => clock.GetTimestamp(TimeSpan.FromTicks(-1)));
+    }
+
+    [Fact]
+    public void GetTimestampCanReturnDateTimeOffsetMaxValue()
+    {
+        var timeFake = new FakeTimeProvider(DateTimeOffset.MaxValue.AddTicks(-1));
+        var clock = new PublicationClock(timeFake);
+
+        var timestamp = clock.GetTimestamp(TimeSpan.FromTicks(1));
+
+        Assert.Equal(DateTimeOffset.MaxValue, timestamp);
     }
 }
