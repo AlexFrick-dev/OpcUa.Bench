@@ -1,0 +1,22 @@
+using Microsoft.Extensions.Time.Testing;
+using OpcUa.Bench.Host.Scheduling;
+
+namespace OpcUa.Bench.Host.Tests.PublicationClockTests;
+
+/// <summary>
+/// Для нулевой отметки GetTimestamp возвращает время создания часов в UTC.
+/// </summary>
+public sealed class GetTimestampTests
+{
+    [Fact]
+    public void GetTimestampAtZeroReturnsClockCreationTime()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeFake = new FakeTimeProvider(start);
+
+        var clock = new PublicationClock(timeFake);
+        timeFake.Advance(TimeSpan.FromHours(1));
+
+        Assert.Equal(start, clock.GetTimestamp(TimeSpan.Zero));
+    }
+}

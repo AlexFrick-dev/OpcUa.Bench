@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 
-namespace OpcUa.Bench.Host.Tests;
+namespace OpcUa.Bench.Host.Tests.PublicationClockTests;
 
 /// <summary>
 /// PublicationClock фиксирует время UTC при создании и сохраняет его в StartedAt.
