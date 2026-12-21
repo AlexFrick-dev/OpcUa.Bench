@@ -13,4 +13,6 @@ public sealed class PublicationClock(TimeProvider timeProvider)
         ArgumentOutOfRangeException.ThrowIfLessThan(elapsed, TimeSpan.Zero);
         return startedAt + elapsed;
     }
+
+    public PublicationTimer CreateTimer(Action callback) => throw new NotImplementedException();
 }
