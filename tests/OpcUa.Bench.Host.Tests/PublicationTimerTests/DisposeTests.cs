@@ -174,4 +174,14 @@ public sealed class DisposeTests
 
         Assert.Throws<ObjectDisposedException>(() => timer.SetDeadline(TimeSpan.FromMilliseconds(100)));
     }
+
+    [Fact]
+    public void DisableAfterDisposeThrowsObjectDisposedException()
+    {
+        var clock = new PublicationClock(timeFake);
+        var timer = clock.CreateTimer(() => { });
+        timer.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(timer.Disable);
+    }
 }
