@@ -60,4 +60,17 @@ public sealed class SetDeadlineTests
 
         Assert.False(wakeups.Reader.TryPeek(out _));
     }
+
+    [Fact]
+    public async Task SetDeadlineTriggersWhenDeadlineIsReached()
+    {
+        var clock = new PublicationClock(timeFake);
+        using var timer = CreateTimer(clock);
+        var deadline = TimeSpan.FromMilliseconds(100);
+
+        timer.SetDeadline(deadline);
+        timeFake.Advance(deadline);
+
+        Assert.Equal(deadline, await ReadWakeupAsync());
+    }
 }
