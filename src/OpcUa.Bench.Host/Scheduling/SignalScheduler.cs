@@ -24,7 +24,7 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
 
     public async Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken)
     {
-        var start = clock.Elapsed;
+        var receivedAt = clock.Elapsed;
         // Изменение состава получателей и передача пачки исключают друг друга.
         await gate.WaitAsync(cancellationToken);
         try
@@ -45,17 +45,16 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                     continue;
                 }
 
-                // Действующее расписание сохраняет позицию. Новые сигналы пакета
-                // начинают воспроизведение одновременно с нулевого отсчёта.
+                // Действующее расписание сохраняет позицию. Новые сигналы подключаются
+                // к общей сетке с момента входа в ApplyAsync.
                 var destinations = sinks.ToArray();
                 next[signal.Id] = active.TryGetValue(signal.Id, out var current)
                     ? current with { Sinks = destinations }
-                    : new ScheduledPublication(new SignalSchedule(signal, sources, clock.GetTimestamp(start)),
-                        start, destinations);
+                    : new ScheduledPublication(new SignalSchedule(signal, sources, clock, receivedAt), destinations);
             }
 
             var deadlines = new PriorityQueue<ScheduledPublication, TimeSpan>(
-                next.Values.Select(entry => (entry, entry.NextDeadline)));
+                next.Values.Select(entry => (entry, entry.Schedule.NextDeadline)));
             cancellationToken.ThrowIfCancellationRequested();
             active = next;
             queue = deadlines;
@@ -95,13 +94,12 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                     return;
                 }
 
-                var elapsed = now - entry.Start;
-                int count = checked((int)entry.Schedule.GetPendingCount(elapsed));
+                int count = checked((int)entry.Schedule.GetPendingCount(now));
                 if (buffer.Length < count)
                     buffer = new SignalSample[count];
 
-                entry.Schedule.SubmitDue(elapsed, buffer, entry);
-                queue.DequeueEnqueue(entry, entry.NextDeadline);
+                entry.Schedule.SubmitDue(now, buffer, entry);
+                queue.DequeueEnqueue(entry, entry.Schedule.NextDeadline);
             }
             finally
             {
@@ -128,11 +126,9 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
         await worker;
     }
 
-    private sealed record ScheduledPublication(SignalSchedule Schedule, TimeSpan Start, ISampleBatchSink[] Sinks)
+    private sealed record ScheduledPublication(SignalSchedule Schedule, ISampleBatchSink[] Sinks)
         : ISampleBatchSink
     {
-        public TimeSpan NextDeadline => Start + Schedule.NextDeadline;
-
         public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples)
         {
             foreach (var sink in Sinks)

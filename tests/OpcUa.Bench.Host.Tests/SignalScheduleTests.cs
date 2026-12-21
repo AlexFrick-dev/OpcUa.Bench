@@ -13,7 +13,8 @@ public class SignalScheduleTests
         var signal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Ток"),
             new SignalGrid(TimeSpan.FromMilliseconds(step * 10), TimeSpan.FromMilliseconds(step)),
             TimeSpan.FromMilliseconds(interval), new SawSourceDefinition(5, 5));
-        return new SignalSchedule(signal, new SampleSourceFactory(), Start);
+        var clock = new PublicationClock(new TestTime());
+        return new SignalSchedule(signal, new SampleSourceFactory(), clock, TimeSpan.Zero);
     }
 
     [Fact]
