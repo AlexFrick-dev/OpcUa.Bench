@@ -10,6 +10,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// Срок отсчитывается от создания часов, даже если таймер создан позже.
 /// При задержке 1,5 мс пробуждение через 1 мс было бы преждевременным.
 /// Если срок уже наступил, пробуждение не требует дальнейшего продвижения времени.
+/// SetDeadline не вызывает обработчик синхронно даже при немедленном пробуждении.
 /// </summary>
 public sealed class SetDeadlineTests
 {
@@ -131,5 +132,22 @@ public sealed class SetDeadlineTests
         timer.SetDeadline(TimeSpan.FromMilliseconds(100));
 
         Assert.Equal(TimeSpan.FromMilliseconds(110), await ReadWakeupAsync());
+    }
+
+    [Fact]
+    public async Task SetDeadlineDoesNotInvokeCallbackSynchronously()
+    {
+        var clock = new PublicationClock(timeFake);
+        var calledInline = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callerThread = Environment.CurrentManagedThreadId;
+        var settingDeadline = false;
+        using var timer = clock.CreateTimer(() =>
+            calledInline.TrySetResult(Environment.CurrentManagedThreadId == callerThread && settingDeadline));
+
+        settingDeadline = true;
+        timer.SetDeadline(TimeSpan.Zero);
+        settingDeadline = false;
+
+        Assert.False(await calledInline.Task.WaitAsync(TestTimeout));
     }
 }
