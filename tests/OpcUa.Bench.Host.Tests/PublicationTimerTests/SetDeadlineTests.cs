@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 
@@ -6,13 +7,23 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// <summary>
 /// PublicationTimer создаётся отключённым. SetDeadline задаёт или заменяет срок
 /// однократного пробуждения. Обработчик вызывается не раньше этого срока.
+/// Срок отсчитывается от создания часов, даже если таймер создан позже.
 /// </summary>
 public sealed class SetDeadlineTests
 {
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
+    private readonly FakeTimeProvider timeFake = new();
+    private readonly Channel<TimeSpan> wakeups = Channel.CreateUnbounded<TimeSpan>();
+
+    private PublicationTimer CreateTimer(PublicationClock clock) =>
+        clock.CreateTimer(() => wakeups.Writer.TryWrite(clock.Elapsed));
+
+    private Task<TimeSpan> ReadWakeupAsync() =>
+        wakeups.Reader.ReadAsync().AsTask().WaitAsync(TestTimeout);
+
     [Fact]
     public void TimerIsDisabledOnCreation()
     {
-        var timeFake = new FakeTimeProvider();
         var clock = new PublicationClock(timeFake);
         var callbackCount = 0;
 
@@ -21,5 +32,20 @@ public sealed class SetDeadlineTests
         timeFake.Advance(TimeSpan.FromDays(1));
 
         Assert.Equal(0, callbackCount);
+    }
+
+    [Fact]
+    public async Task SetDeadlineUsesTimeRelativeToClockCreation()
+    {
+        timeFake.Advance(TimeSpan.FromHours(1));
+        var clock = new PublicationClock(timeFake);
+        timeFake.Advance(TimeSpan.FromMilliseconds(50));
+        using var timer = CreateTimer(clock);
+        timeFake.Advance(TimeSpan.FromMilliseconds(25));
+
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+        timeFake.Advance(TimeSpan.FromMilliseconds(25));
+
+        Assert.Equal(TimeSpan.FromMilliseconds(100), await ReadWakeupAsync());
     }
 }
