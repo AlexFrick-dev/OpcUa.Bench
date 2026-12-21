@@ -8,6 +8,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// Disable отменяет ожидание. Повторное отключение безопасно.
 /// Следующий вызов SetDeadline снова активирует таймер.
 /// Новый таймер можно отключить до первой установки срока.
+/// Отключение после срабатывания не вызывает повторного пробуждения.
 /// </summary>
 public sealed class DisableTests
 {
@@ -19,6 +20,9 @@ public sealed class DisableTests
         var clock = new PublicationClock(timeProvider);
         return clock.CreateTimer(() => wakeups.Writer.TryWrite(clock.Elapsed));
     }
+
+    private Task<TimeSpan> ReadWakeupAsync() =>
+        wakeups.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
 
     [Fact]
     public void DisableCancelsScheduledWakeup()
@@ -37,6 +41,21 @@ public sealed class DisableTests
     public void DisableOnNewTimerIsSafe()
     {
         using var timer = CreateTimer(timeFake);
+
+        timer.Disable();
+        timeFake.Advance(TimeSpan.FromDays(1));
+
+        Assert.False(wakeups.Reader.TryPeek(out _));
+    }
+
+    [Fact]
+    public async Task DisableAfterTimerHasFiredIsSafe()
+    {
+        using var timer = CreateTimer(timeFake);
+        var deadline = TimeSpan.FromMilliseconds(100);
+        timer.SetDeadline(deadline);
+        timeFake.Advance(deadline);
+        Assert.Equal(deadline, await ReadWakeupAsync());
 
         timer.Disable();
         timeFake.Advance(TimeSpan.FromDays(1));
