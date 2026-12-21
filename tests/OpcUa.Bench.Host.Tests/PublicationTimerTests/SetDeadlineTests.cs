@@ -120,4 +120,16 @@ public sealed class SetDeadlineTests
 
         Assert.Equal(deadline, await ReadWakeupAsync());
     }
+
+    [Fact]
+    public async Task SetDeadlineTriggersImmediatelyWhenDeadlineHasPassed()
+    {
+        var clock = new PublicationClock(timeFake);
+        using var timer = CreateTimer(clock);
+        timeFake.Advance(TimeSpan.FromMilliseconds(110));
+
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+
+        Assert.Equal(TimeSpan.FromMilliseconds(110), await ReadWakeupAsync());
+    }
 }
