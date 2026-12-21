@@ -62,4 +62,17 @@ public sealed class DisableTests
 
         Assert.False(wakeups.Reader.TryPeek(out _));
     }
+
+    [Fact]
+    public void DisableCanBeCalledRepeatedly()
+    {
+        using var timer = CreateTimer(timeFake);
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+
+        timer.Disable();
+        timer.Disable();
+        timeFake.Advance(TimeSpan.FromMilliseconds(100));
+
+        Assert.False(wakeups.Reader.TryPeek(out _));
+    }
 }
