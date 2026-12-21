@@ -14,5 +14,5 @@ public sealed class PublicationClock(TimeProvider timeProvider)
         return startedAt + elapsed;
     }
 
-    public PublicationTimer CreateTimer(Action callback) => throw new NotImplementedException();
+    public PublicationTimer CreateTimer(Action callback) => new(this, timeProvider, callback);
 }
