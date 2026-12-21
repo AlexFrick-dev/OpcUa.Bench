@@ -7,4 +7,6 @@ public sealed class PublicationClock(TimeProvider timeProvider)
     private readonly long startTimestamp = timeProvider.GetTimestamp();
 
     public TimeSpan Elapsed => timeProvider.GetElapsedTime(startTimestamp);
+
+    public DateTimeOffset GetTimestamp(TimeSpan elapsed) => throw new NotImplementedException();
 }
