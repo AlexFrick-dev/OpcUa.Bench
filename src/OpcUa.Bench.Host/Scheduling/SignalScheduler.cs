@@ -50,7 +50,7 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                 var destinations = sinks.ToArray();
                 next[signal.Id] = active.TryGetValue(signal.Id, out var current)
                     ? current with { Sinks = destinations }
-                    : new ScheduledPublication(new SignalSchedule(signal, sources, clock.StartedAt + start),
+                    : new ScheduledPublication(new SignalSchedule(signal, sources, clock.GetTimestamp(start)),
                         start, destinations);
             }
 
