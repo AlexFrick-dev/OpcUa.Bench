@@ -2,7 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace SignalSchedulerTests;
+namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
 /// <summary>
 /// Планировщик публикует каждый сигнал по его расписанию. При шаге отсчётов 10 мс
@@ -17,7 +17,7 @@ public sealed class PublicationTimingTests : SchedulerTestBase
     public async Task SignalIsPublishedRepeatedly()
     {
         var time = new FakeTimeProvider();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var sinkMock = new SampleBatchSinkMock(time);
 
         await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
@@ -36,7 +36,7 @@ public sealed class PublicationTimingTests : SchedulerTestBase
     public async Task SignalsWithDifferentSubmitIntervalsArePublishedOnTheirOwnSchedules()
     {
         var time = new FakeTimeProvider();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
@@ -73,7 +73,7 @@ public sealed class PublicationTimingTests : SchedulerTestBase
     public async Task FirstWakeupPublishesOnlyCompletedWindowsInOneBatch(int elapsedMs, int completedWindows)
     {
         var time = new FakeTimeProvider();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var sinkMock = new SampleBatchSinkMock(time);
 
         await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);

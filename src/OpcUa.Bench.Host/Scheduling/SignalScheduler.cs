@@ -15,11 +15,11 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
     private SignalSample[] buffer = [];
     private bool stopped;
 
-    public SignalScheduler(ISampleSourceFactory sources, TimeProvider timeProvider)
+    public SignalScheduler(ISampleSourceFactory sources, PublicationClock clock)
     {
         this.sources = sources;
-        clock = new PublicationClock(timeProvider);
-        worker = Task.Run(() => RunAsync(timeProvider));
+        this.clock = clock;
+        worker = Task.Run(RunAsync);
     }
 
     public async Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken)
@@ -67,15 +67,14 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
         }
     }
 
-    private async Task RunAsync(TimeProvider timeProvider)
+    private async Task RunAsync()
     {
-        using var timer = timeProvider.CreateTimer(_ => wakeup.Writer.TryWrite(true), null,
-            Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        using var timer = clock.CreateTimer(() => wakeup.Writer.TryWrite(true));
         await foreach (var _ in wakeup.Reader.ReadAllAsync())
             await PublishDueAsync(timer);
     }
 
-    private async Task PublishDueAsync(ITimer timer)
+    private async Task PublishDueAsync(PublicationTimer timer)
     {
         while (true)
         {
@@ -84,7 +83,7 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
             {
                 if (!queue.TryPeek(out var entry, out var deadline))
                 {
-                    timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                    timer.Disable();
                     buffer = [];
                     return;
                 }
@@ -92,12 +91,8 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                 var now = clock.Elapsed;
                 if (now < deadline)
                 {
-                    var milliseconds = Math.Min(Math.Ceiling((deadline - now).TotalMilliseconds), int.MaxValue);
-                    timer.Change(TimeSpan.FromMilliseconds(milliseconds), Timeout.InfiniteTimeSpan);
-                    // Срок мог наступить между чтением часов и установкой таймера.
-                    if (clock.Elapsed < deadline)
-                        return;
-                    continue;
+                    timer.SetDeadline(deadline);
+                    return;
                 }
 
                 var elapsed = now - entry.Start;

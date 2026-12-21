@@ -6,7 +6,7 @@
 
 ## Исходное покрытие
 
-На момент составления списка тесты закрепляли два сценария. Сейчас оба находятся в [PublicationTimingTests.cs](../tests/OpcUa.Bench.Host.Tests/SignalScheduler/PublicationTimingTests.cs).
+На момент составления списка тесты закрепляли два сценария. Сейчас оба находятся в [PublicationTimingTests.cs](../tests/OpcUa.Bench.Host.Tests/SignalSchedulerTests/PublicationTimingTests.cs).
 
 - [x] `SignalIsPublishedRepeatedly` — при шаге 10 мс и периоде передачи 50 мс получатель дважды подряд получает по 5 отсчётов одного сигнала.
 - [x] `FirstWakeupPublishesOnlyCompletedWindowsInOneBatch` — при первом пробуждении планировщик объединяет отсчёты из завершённых окон в одну пачку. Например, в 130 мс получатель получает 10 отсчётов за окна [0, 50) и [50, 100) мс.

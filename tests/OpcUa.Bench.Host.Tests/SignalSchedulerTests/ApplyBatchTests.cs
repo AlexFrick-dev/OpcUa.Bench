@@ -3,7 +3,7 @@ using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace SignalSchedulerTests;
+namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
 /// <summary>
 /// ApplyAsync сохраняет расписание и получателей сигналов, пропущенных в пакете.
@@ -20,7 +20,7 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var sinkMock = new SampleBatchSinkMock(time);
 
         await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
@@ -49,7 +49,7 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
         var removedSignal = CreateSecondSignal(signal.SubmitInterval);
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var remainingSinkMocks = new[] { new SampleBatchSinkMock(time), new SampleBatchSinkMock(time) };
         var removedSinkMock = new SampleBatchSinkMock(time);
 
@@ -81,7 +81,7 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
         var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), time);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
 
@@ -116,7 +116,7 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         var halfWindow = signal.SubmitInterval / 2;
         var unscheduledSignal = CreateSecondSignal(signal.SubmitInterval);
         var factorySpy = new SampleSourceFactorySpy();
-        await using var scheduler = new SignalScheduler(factorySpy, time);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
         var sinkMock = new SampleBatchSinkMock(time);
 
         await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
@@ -145,7 +145,7 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         var failingSignal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Мощность"),
             signal.Grid, halfWindow, signal.Source);
         var factorySpy = new SampleSourceFactorySpy(failOnCreateFor: failingSignal.Id);
-        await using var scheduler = new SignalScheduler(factorySpy, time);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
         var newSinkMock = new SampleBatchSinkMock(time);
