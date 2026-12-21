@@ -8,6 +8,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// PublicationTimer создаётся отключённым. SetDeadline задаёт или заменяет срок
 /// однократного пробуждения. Обработчик вызывается не раньше этого срока.
 /// Срок отсчитывается от создания часов, даже если таймер создан позже.
+/// При отрицательном сроке SetDeadline выбрасывает ArgumentOutOfRangeException.
 /// При задержке 1,5 мс пробуждение через 1 мс было бы преждевременным.
 /// Если срок уже наступил, пробуждение не требует дальнейшего продвижения времени.
 /// SetDeadline не вызывает обработчик синхронно даже при немедленном пробуждении.
@@ -56,6 +57,15 @@ public sealed class SetDeadlineTests
         timeFake.Advance(TimeSpan.FromDays(1));
 
         Assert.Equal(0, callbackCount);
+    }
+
+    [Fact]
+    public void SetDeadlineRejectsNegativeDeadline()
+    {
+        var clock = new PublicationClock(timeFake);
+        using var timer = CreateTimer(clock);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => timer.SetDeadline(TimeSpan.FromTicks(-1)));
     }
 
     [Fact]
