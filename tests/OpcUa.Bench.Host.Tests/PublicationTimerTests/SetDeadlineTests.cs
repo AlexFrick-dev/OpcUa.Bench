@@ -11,9 +11,27 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// При задержке 1,5 мс пробуждение через 1 мс было бы преждевременным.
 /// Если срок уже наступил, пробуждение не требует дальнейшего продвижения времени.
 /// SetDeadline не вызывает обработчик синхронно даже при немедленном пробуждении.
+/// Пробуждение сохраняется, если срок наступил во время установки таймера.
 /// </summary>
 public sealed class SetDeadlineTests
 {
+    private sealed class SetupTimeProviderFake : FakeTimeProvider
+    {
+        public TimeSpan AdvanceAfterNextRead { get; set; }
+
+        public override long GetTimestamp()
+        {
+            long timestamp = base.GetTimestamp();
+            if (AdvanceAfterNextRead > TimeSpan.Zero)
+            {
+                var delay = AdvanceAfterNextRead;
+                AdvanceAfterNextRead = TimeSpan.Zero;
+                Advance(delay);
+            }
+            return timestamp;
+        }
+    }
+
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
     private readonly FakeTimeProvider timeFake = new();
     private readonly Channel<TimeSpan> wakeups = Channel.CreateUnbounded<TimeSpan>();
@@ -149,5 +167,20 @@ public sealed class SetDeadlineTests
         settingDeadline = false;
 
         Assert.False(await calledInline.Task.WaitAsync(TestTimeout));
+    }
+
+    [Fact]
+    public async Task SetDeadlineDoesNotLoseWakeupWhenDeadlineIsReachedDuringSetup()
+    {
+        var setupTimeFake = new SetupTimeProviderFake();
+        var clock = new PublicationClock(setupTimeFake);
+        using var timer = CreateTimer(clock);
+        setupTimeFake.Advance(TimeSpan.FromMilliseconds(75));
+
+        // Первое чтение вернёт 75 мс, но к моменту установки таймера уже будет 100 мс.
+        setupTimeFake.AdvanceAfterNextRead = TimeSpan.FromMilliseconds(25);
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+
+        Assert.Equal(TimeSpan.FromMilliseconds(100), await ReadWakeupAsync());
     }
 }
