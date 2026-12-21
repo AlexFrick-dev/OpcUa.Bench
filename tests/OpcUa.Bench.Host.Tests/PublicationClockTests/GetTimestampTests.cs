@@ -8,6 +8,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationClockTests;
 /// Для прошлых и будущих отметок метод прибавляет переданное смещение ко времени создания часов.
 /// Результат может достигать DateTimeOffset.MaxValue. При превышении этой границы
 /// или отрицательном смещении метод выбрасывает ArgumentOutOfRangeException.
+/// Коррекция системного времени не меняет метку UTC для заданного смещения.
 /// </summary>
 public sealed class GetTimestampTests
 {
@@ -77,5 +78,20 @@ public sealed class GetTimestampTests
         var clock = new PublicationClock(timeFake);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => clock.GetTimestamp(TimeSpan.FromTicks(2)));
+    }
+
+    [Fact]
+    public void UtcCorrectionDoesNotChangeTimestampForSameElapsedTime()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var timeFake = new FakeTimeProvider(start);
+        var clock = new PublicationClock(timeFake);
+        timeFake.Advance(TimeSpan.FromMilliseconds(110));
+        var elapsed = TimeSpan.FromMilliseconds(80);
+        var beforeCorrection = clock.GetTimestamp(elapsed);
+
+        timeFake.AdjustTime(start.AddSeconds(-2));
+
+        Assert.Equal(beforeCorrection, clock.GetTimestamp(elapsed));
     }
 }
