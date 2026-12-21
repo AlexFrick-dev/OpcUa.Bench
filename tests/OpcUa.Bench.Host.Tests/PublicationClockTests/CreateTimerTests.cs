@@ -7,6 +7,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationClockTests;
 /// <summary>
 /// CreateTimer создаёт независимые таймеры на общей шкале времени.
 /// Каждый таймер вызывает свой обработчик в установленный для него срок.
+/// Если вместо обработчика передать null, CreateTimer выбрасывает ArgumentNullException.
 /// </summary>
 public sealed class CreateTimerTests
 {
@@ -32,5 +33,13 @@ public sealed class CreateTimerTests
         timeFake.Advance(secondDeadline - firstDeadline);
         Assert.Equal((2, secondDeadline), await wakeups.Reader.ReadAsync().AsTask().WaitAsync(timeout));
         Assert.False(wakeups.Reader.TryPeek(out _));
+    }
+
+    [Fact]
+    public void CreateTimerRejectsNullCallback()
+    {
+        var clock = new PublicationClock(new FakeTimeProvider());
+
+        Assert.Throws<ArgumentNullException>("callback", () => clock.CreateTimer(null!));
     }
 }
