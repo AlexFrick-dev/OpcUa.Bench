@@ -9,6 +9,7 @@ namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
 /// Следующий вызов SetDeadline снова активирует таймер.
 /// Новый таймер можно отключить до первой установки срока.
 /// Отключение после срабатывания не вызывает повторного пробуждения.
+/// Обработчик, попавший в очередь до отключения, не отменяет срок после повторной активации.
 /// </summary>
 public sealed class DisableTests
 {
@@ -91,5 +92,30 @@ public sealed class DisableTests
 
         Assert.Equal(newDeadline, await ReadWakeupAsync());
         Assert.False(wakeups.Reader.TryPeek(out _));
+    }
+
+    [Fact]
+    public async Task PreviouslyQueuedCallbackDoesNotCancelDeadlineAfterReactivation()
+    {
+        var queuedTimeFake = new QueuedTimeProviderFake();
+        using var timer = CreateTimer(queuedTimeFake);
+        timer.SetDeadline(TimeSpan.FromMilliseconds(100));
+        queuedTimeFake.Advance(TimeSpan.FromMilliseconds(100));
+
+        timer.Disable();
+        queuedTimeFake.Advance(TimeSpan.FromMilliseconds(20));
+        var newDeadline = TimeSpan.FromMilliseconds(150);
+        timer.SetDeadline(newDeadline);
+
+        // В 130 мс выполняем обработчик, попавший в очередь до отключения.
+        queuedTimeFake.Advance(TimeSpan.FromMilliseconds(10));
+        queuedTimeFake.RunNextCallback();
+        queuedTimeFake.Advance(TimeSpan.FromMilliseconds(20));
+        queuedTimeFake.RunNextCallback();
+
+        var wakeup = await ReadWakeupAsync();
+        if (wakeup < newDeadline)
+            wakeup = await ReadWakeupAsync();
+        Assert.Equal(newDeadline, wakeup);
     }
 }

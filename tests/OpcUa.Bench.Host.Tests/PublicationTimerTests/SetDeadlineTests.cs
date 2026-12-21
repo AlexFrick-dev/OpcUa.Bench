@@ -35,16 +35,6 @@ public sealed class SetDeadlineTests
         }
     }
 
-    private sealed class QueuedTimeProviderFake : FakeTimeProvider
-    {
-        private readonly Queue<Action> callbacks = new();
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            base.CreateTimer(s => callbacks.Enqueue(() => callback(s)), state, dueTime, period);
-
-        public void RunNextCallback() => callbacks.Dequeue()();
-    }
-
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
     private readonly FakeTimeProvider timeFake = new();
     private readonly Channel<TimeSpan> wakeups = Channel.CreateUnbounded<TimeSpan>();
