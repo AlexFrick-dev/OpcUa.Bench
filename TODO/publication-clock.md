@@ -120,7 +120,7 @@
 Каждое новое поведение согласуем и проверяем по одному сценарию за цикл TDD.
 
 1. [x] Добавить `GetTimestamp(TimeSpan elapsed)`, временно сохранив `StartedAt`. Перенести проверку фиксации времени создания из `StartedAtIsFixedAtCreationTime` на `GetTimestamp(TimeSpan.Zero)`. В отдельных сценариях проверить ненулевую отметку прошлого, будущую отметку, отрицательное смещение, результат ровно на границе `DateTimeOffset.MaxValue` и превышение границы на один тик.
-2. [ ] В `UtcCorrectionDoesNotMoveThePublicationClock` заменить чтение `StartedAt` на `GetTimestamp(TimeSpan.Zero)` и сохранить проверку `Elapsed`.
+2. [x] В `UtcCorrectionDoesNotMoveThePublicationClock` заменить чтение `StartedAt` на `GetTimestamp(TimeSpan.Zero)` и сохранить проверку `Elapsed`.
 3. [ ] В `SignalScheduler` заменить `clock.StartedAt + start` на `clock.GetTimestamp(start)`. После перевода всех потребителей убрать публичное свойство. На этом этапе у сигналов ещё остаётся индивидуальное начало расписания.
 4. [ ] Реализовать `PublicationTimer` по согласованному контракту и оформить класс с тестами отдельным коммитом. Затем добавить `PublicationClock.CreateTimer`, перенести создание часов в хост и подключить часы и таймер к планировщику.
 5. [ ] Закрепить № 16 тестом через публичный API планировщика. Создать часы раньше планировщика, подключить два одинаковых сигнала в разные моменты и проверить сроки передачи, метки и значения в общем полном окне.

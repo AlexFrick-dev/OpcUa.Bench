@@ -86,7 +86,7 @@ public class SignalScheduleTests
         var clock = new PublicationClock(time);
         time.Utc = Start.AddSeconds(-2);
         time.Timestamp = TimeSpan.FromMilliseconds(123).Ticks;
-        Assert.Equal(Start, clock.StartedAt);
+        Assert.Equal(Start, clock.GetTimestamp(TimeSpan.Zero));
         Assert.Equal(TimeSpan.FromMilliseconds(123), clock.Elapsed);
     }
 
