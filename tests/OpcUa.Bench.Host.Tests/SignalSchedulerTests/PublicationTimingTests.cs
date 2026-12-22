@@ -10,6 +10,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// В 100 и 200 мс планировщик передаёт оба сигнала.
 /// Если одинаковые сигналы подключены в 15 и 35 мс от запуска приложения, в 100 мс
 /// планировщик передаёт для обоих одинаковые метки и значения за полное окно [50, 100) мс.
+/// Если новый сигнал подключён в 75 мс, в первую пачку в 100 мс входят только отсчёты за 80 и 90 мс.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -96,6 +97,31 @@ public sealed class PublicationTimingTests : SchedulerTestBase
         Assert.Equal(TimeSpan.FromMilliseconds(100), secondBatch.Elapsed);
         AssertWindowSamples(start, firstBatch.Samples, windowIndex: 1);
         AssertWindowSamples(start, secondBatch.Samples, windowIndex: 1);
+    }
+
+    [Fact]
+    public async Task SignalAddedMidWindowPublishesOnlySamplesFromConnectionTimeToWindowEnd()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+
+        timeFake.SetUtcNow(start.AddMilliseconds(75));
+        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+
+        timeFake.SetUtcNow(start.AddMilliseconds(100));
+        var batch = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, batch.SignalId);
+        Assert.Equal(TimeSpan.FromMilliseconds(100), batch.Elapsed);
+        Assert.Equal(2, batch.Samples.Length);
+        Assert.Equal(start.AddMilliseconds(80), batch.Samples[0].SourceTimestamp);
+        Assert.Equal(8, batch.Samples[0].Value.AsDouble(), 8);
+        Assert.Equal(start.AddMilliseconds(90), batch.Samples[1].SourceTimestamp);
+        Assert.Equal(9, batch.Samples[1].Value.AsDouble(), 8);
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        Assert.Equal(1, sinkMock.BatchCount);
     }
 
     [Theory]
