@@ -13,6 +13,7 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
     private Dictionary<Guid, ScheduledPublication> active = [];
     private PriorityQueue<ScheduledPublication, TimeSpan> queue = new();
     private SignalSample[] buffer = [];
+    private readonly LinkedList<TaskCompletionSource> pendingChanges = new();
     private bool stopped;
 
     public SignalScheduler(ISampleSourceFactory sources, PublicationClock clock)
@@ -24,8 +25,40 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
 
     public async Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken)
     {
-        var receivedAt = clock.Elapsed;
-        // Изменение состава получателей и передача пачки исключают друг друга.
+        LinkedListNode<TaskCompletionSource> turn;
+        TimeSpan receivedAt;
+        lock (pendingChanges)
+        {
+            // Фиксируем время и место в очереди вместе, до ожидания текущего Submit.
+            receivedAt = clock.Elapsed;
+            turn = pendingChanges.AddLast(new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            if (turn == pendingChanges.First)
+                turn.Value.SetResult();
+        }
+
+        try
+        {
+            await turn.Value.Task.WaitAsync(cancellationToken);
+            await ApplyBatchAsync(publications, receivedAt, cancellationToken);
+        }
+        finally
+        {
+            lock (pendingChanges)
+            {
+                // При отмене из середины очереди текущий пакет продолжает работу.
+                bool wasFirst = turn == pendingChanges.First;
+                pendingChanges.Remove(turn);
+                if (pendingChanges.First is null)
+                    wakeup.Writer.TryWrite(true);
+                else if (wasFirst)
+                    pendingChanges.First.Value.SetResult();
+            }
+        }
+    }
+
+    private async Task ApplyBatchAsync(IReadOnlyList<SignalPublication> publications, TimeSpan receivedAt,
+        CancellationToken cancellationToken)
+    {
         await gate.WaitAsync(cancellationToken);
         try
         {
@@ -53,11 +86,10 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                 if (HasDuplicateSinks(destinations))
                     throw new ArgumentException($"У сигнала {signal.Id} повторяется получатель.", nameof(publications));
 
-                // Действующее расписание сохраняет позицию. Новые сигналы подключаются
-                // к общей сетке с момента входа в ApplyAsync.
-                next[signal.Id] = active.TryGetValue(signal.Id, out var current)
-                    ? current with { Sinks = destinations }
-                    : new ScheduledPublication(new SignalSchedule(signal, sources, clock, receivedAt), destinations);
+                var schedule = active.TryGetValue(signal.Id, out var current)
+                    ? current.Schedule.WithShape(signal, sources, receivedAt)
+                    : new SignalSchedule(signal, sources, clock, receivedAt);
+                next[signal.Id] = new ScheduledPublication(schedule, destinations);
             }
 
             var deadlines = new PriorityQueue<ScheduledPublication, TimeSpan>(
@@ -65,7 +97,6 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             active = next;
             queue = deadlines;
-            wakeup.Writer.TryWrite(true);
         }
         finally
         {
@@ -108,7 +139,15 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                     return;
                 }
 
-                var now = clock.Elapsed;
+                TimeSpan now;
+                lock (pendingChanges)
+                {
+                    // Накопившиеся пакеты могут изменить отсчёты даже в уже завершённом окне.
+                    if (pendingChanges.Count != 0)
+                        return;
+                    now = clock.Elapsed;
+                }
+
                 if (now < deadline)
                 {
                     timer.SetDeadline(deadline);
