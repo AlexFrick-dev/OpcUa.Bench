@@ -8,6 +8,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// <summary>
 /// При изменении шага планировщик сохраняет отсчёты до входа в ApplyAsync.
 /// С момента вызова действует новая сетка с началом в момент запуска приложения.
+/// При смене периода фаза по обе стороны границы отсчитывается от запуска приложения.
 /// </summary>
 public sealed class TimingChangeTests : SchedulerTestBase
 {
@@ -33,6 +34,22 @@ public sealed class TimingChangeTests : SchedulerTestBase
         await AssertBatchAsync(100, (50, 5), (60, 6), (70, 7), (80, 8));
         await AssertBatchAsync(150, (100, 0), (120, 2), (140, 4));
         Assert.Equal(3, sinkMock.BatchCount);
+    }
+
+    [Fact]
+    public async Task PeriodChangeUsesApplicationStartForBothPhases()
+    {
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        await PublishFirstWindowAsync(scheduler);
+
+        var grid = new SignalGrid(TimeSpan.FromMilliseconds(200), signal.Grid.SampleStep);
+        await ChangeTimingAsync(scheduler, atMs: 75, grid);
+
+        await AssertBatchAsync(100, (50, 5), (60, 6), (70, 7), (80, 4), (90, 4.5));
+        await AssertBatchAsync(150, (100, 5), (110, 5.5), (120, 6), (130, 6.5), (140, 7));
+        await AssertBatchAsync(200, (150, 7.5), (160, 8), (170, 8.5), (180, 9), (190, 9.5));
+        await AssertBatchAsync(250, (200, 0), (210, 0.5), (220, 1), (230, 1.5), (240, 2));
+        Assert.Equal(5, sinkMock.BatchCount);
     }
 
     private async Task PublishFirstWindowAsync(ISignalScheduler scheduler)
