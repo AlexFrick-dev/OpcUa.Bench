@@ -6,6 +6,8 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
 /// <summary>
 /// Для каждого отсчёта сигнала планировщик вычисляет одно значение и передаёт его всем получателям.
+/// При изменении состава получателей источник остаётся прежним. После удаления расписания
+/// повторное подключение сигнала создаёт один новый источник для всех получателей.
 /// Подключённый в середине окна получатель получает полную пачку в срок, а отключённый
 /// перестаёт получать пачки после завершения ApplyAsync. Расписание остальных сохраняется.
 /// Отключение последнего получателя дожидается текущего Submit, отбрасывает незавершённое
@@ -38,6 +40,48 @@ public sealed class SinkDeliveryTests : SchedulerTestBase
         Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, factorySpy.GetValueCallsFor(signal.Id).Order());
         AssertWindowSamples(start, first.Samples, windowIndex: 0);
         Assert.Equal(first.Samples, second.Samples);
+    }
+
+    [Fact]
+    public async Task SinkChangesReuseSourceUntilSignalIsRemovedAndReadded()
+    {
+        var timeFake = new FakeTimeProvider();
+        var factorySpy = new SampleSourceFactorySpy();
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(timeFake));
+        var firstSinkMock = new SampleBatchSinkMock(timeFake);
+        var secondSinkMock = new SampleBatchSinkMock(timeFake);
+        var bothSinks = new SignalPublication(signal, [firstSinkMock, secondSinkMock]);
+
+        await scheduler.ApplyAsync([bothSinks], default);
+        var firstCall = Assert.Single(factorySpy.CreateCalls);
+        Assert.Equal(signal.Id, firstCall.SignalId);
+        var originalSourceSpy = Assert.IsType<SampleSourceSpy>(firstCall.SourceSpy);
+
+        timeFake.Advance(signal.SubmitInterval);
+        await firstSinkMock.ReadBatchAsync();
+        await secondSinkMock.ReadBatchAsync();
+        Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, originalSourceSpy.GetValueCalls);
+
+        await scheduler.ApplyAsync([new SignalPublication(signal, [secondSinkMock])], default);
+        timeFake.Advance(signal.SubmitInterval);
+        await secondSinkMock.ReadBatchAsync();
+        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        Assert.Single(factorySpy.CreateCalls);
+        Assert.Equal(new long[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }, originalSourceSpy.GetValueCalls);
+
+        await scheduler.ApplyAsync([bothSinks], default);
+        Assert.Equal(2, factorySpy.CreateCalls.Count);
+        var secondCall = factorySpy.CreateCalls[1];
+        Assert.Equal(signal.Id, secondCall.SignalId);
+        var newSourceSpy = Assert.IsType<SampleSourceSpy>(secondCall.SourceSpy);
+        Assert.NotSame(originalSourceSpy, newSourceSpy);
+
+        timeFake.Advance(signal.SubmitInterval);
+        await firstSinkMock.ReadBatchAsync();
+        await secondSinkMock.ReadBatchAsync();
+        Assert.Equal(new long[] { 10, 11, 12, 13, 14 }, newSourceSpy.GetValueCalls);
+        Assert.Equal(10, originalSourceSpy.GetValueCalls.Count);
+        Assert.Equal(2, factorySpy.CreateCalls.Count);
     }
 
     [Fact]
