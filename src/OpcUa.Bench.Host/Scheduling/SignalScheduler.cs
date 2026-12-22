@@ -36,18 +36,25 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                 return;
 
             var next = new Dictionary<Guid, ScheduledPublication>(active);
+            var signalIds = new HashSet<Guid>(publications.Count);
             foreach (var (signal, sinks) in publications)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!signalIds.Add(signal.Id))
+                    throw new ArgumentException($"Сигнал {signal.Id} повторяется в пакете.", nameof(publications));
+
                 if (sinks.Count == 0)
                 {
                     next.Remove(signal.Id);
                     continue;
                 }
 
+                var destinations = sinks.ToArray();
+                if (HasDuplicateSinks(destinations))
+                    throw new ArgumentException($"У сигнала {signal.Id} повторяется получатель.", nameof(publications));
+
                 // Действующее расписание сохраняет позицию. Новые сигналы подключаются
                 // к общей сетке с момента входа в ApplyAsync.
-                var destinations = sinks.ToArray();
                 next[signal.Id] = active.TryGetValue(signal.Id, out var current)
                     ? current with { Sinks = destinations }
                     : new ScheduledPublication(new SignalSchedule(signal, sources, clock, receivedAt), destinations);
@@ -64,6 +71,20 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
         {
             gate.Release();
         }
+    }
+
+    private static bool HasDuplicateSinks(ISampleBatchSink[] sinks)
+    {
+        if (sinks.Length < 2)
+            return false;
+
+        var seen = new HashSet<ISampleBatchSink>(ReferenceEqualityComparer.Instance);
+        foreach (var sink in sinks)
+        {
+            if (!seen.Add(sink))
+                return true;
+        }
+        return false;
     }
 
     private async Task RunAsync()
