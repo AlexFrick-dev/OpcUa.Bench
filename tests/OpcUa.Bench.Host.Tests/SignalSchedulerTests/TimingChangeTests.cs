@@ -9,6 +9,8 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// При изменении шага планировщик сохраняет отсчёты до входа в ApplyAsync.
 /// С момента вызова действует новая сетка с началом в момент запуска приложения.
 /// При смене периода фаза по обе стороны границы отсчитывается от запуска приложения.
+/// После смены интервала передачи текущее окно завершается в прежний срок.
+/// Следующее окно заканчивается на первой отметке новой сетки строго после этого срока.
 /// </summary>
 public sealed class TimingChangeTests : SchedulerTestBase
 {
@@ -52,15 +54,39 @@ public sealed class TimingChangeTests : SchedulerTestBase
         Assert.Equal(5, sinkMock.BatchCount);
     }
 
+    [Fact]
+    public async Task SubmitIntervalChangeFinishesCurrentWindowBeforeSwitchingGrids()
+    {
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var controlSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(159));
+        var controlSinkMock = new SampleBatchSinkMock(timeFake);
+        await scheduler.ApplyAsync([new SignalPublication(controlSignal, [controlSinkMock])], default);
+        await PublishFirstWindowAsync(scheduler);
+
+        await ChangeTimingAsync(scheduler, atMs: 75, intervalMs: 80);
+        await AssertBatchAsync(100, (50, 5), (60, 6), (70, 7), (80, 8), (90, 9));
+
+        // Контрольный сигнал подтверждает, что прежний срок 150 мс уже прошёл.
+        timeFake.SetUtcNow(start.AddMilliseconds(159));
+        Assert.Equal(controlSignal.Id, (await controlSinkMock.ReadSubmitAsync()).SignalId);
+        Assert.Equal(2, sinkMock.BatchCount);
+
+        await AssertBatchAsync(160, (100, 0), (110, 1), (120, 2), (130, 3), (140, 4), (150, 5));
+        await AssertBatchAsync(240, (160, 6), (170, 7), (180, 8), (190, 9), (200, 0), (210, 1), (220, 2), (230, 3));
+        Assert.Equal(4, sinkMock.BatchCount);
+    }
+
     private async Task PublishFirstWindowAsync(ISignalScheduler scheduler)
     {
         await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
         await AssertBatchAsync(50, (0, 0), (10, 1), (20, 2), (30, 3), (40, 4));
     }
 
-    private async Task ChangeTimingAsync(ISignalScheduler scheduler, int atMs, SignalGrid grid)
+    private async Task ChangeTimingAsync(ISignalScheduler scheduler, int atMs, SignalGrid? grid = null,
+        int? intervalMs = null)
     {
-        var updated = new SignalDefinition(signal.Id, signal.Name, grid, signal.SubmitInterval, signal.Source);
+        var interval = intervalMs.HasValue ? TimeSpan.FromMilliseconds(intervalMs.Value) : signal.SubmitInterval;
+        var updated = new SignalDefinition(signal.Id, signal.Name, grid ?? signal.Grid, interval, signal.Source);
         timeFake.SetUtcNow(start.AddMilliseconds(atMs));
         await scheduler.ApplyAsync([new SignalPublication(updated, [sinkMock])], default);
         Assert.Equal(1, sinkMock.BatchCount);
