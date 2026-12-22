@@ -10,6 +10,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// В одной пачке каждый отсчёт вычисляется по форме, действовавшей в момент его SourceTimestamp.
 /// Отсчёт на границе изменения уже использует новую форму.
 /// При нескольких изменениях за окно пачка учитывает и промежуточные формы.
+/// Если пакет ждал в очереди, для всех его сигналов действует единое время входа в ApplyAsync.
 /// </summary>
 public sealed class ShapeChangeTests : SchedulerTestBase
 {
@@ -70,6 +71,53 @@ public sealed class ShapeChangeTests : SchedulerTestBase
 
         SetTime(100);
         await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 17, 18, 29]);
+    }
+
+    [Fact]
+    public async Task QueuedBatchUsesApplyTimeForBothSignals()
+    {
+        using var allowSubmit = new ManualResetEventSlim();
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var secondSignal = CreateSecondSignal(signal.SubmitInterval);
+        var secondSinkMock = new SampleBatchSinkMock(timeFake);
+        await scheduler.ApplyAsync([new SignalPublication(secondSignal, [secondSinkMock])], default);
+        await PublishFirstWindowAsync(scheduler);
+        Assert.Equal((secondSignal.Id, SamplesPerWindow, signal.SubmitInterval),
+            await secondSinkMock.ReadSubmitAsync());
+
+        Task change;
+        try
+        {
+            await BlockSchedulerAt60MsAsync(scheduler, allowSubmit);
+
+            SetTime(75);
+            change = scheduler.ApplyAsync([
+                new SignalPublication(WithOffset(signal, 15), [sinkMock]),
+                new SignalPublication(WithOffset(secondSignal, 25), [secondSinkMock])
+            ], default);
+            Assert.False(change.IsCompleted);
+            SetTime(85);
+        }
+        finally
+        {
+            allowSubmit.Set();
+        }
+
+        await change.WaitAsync(TestTimeout);
+        SetTime(100);
+        await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 7, 18, 19]);
+        await AssertSecondBatchAsync(secondSinkMock, secondSignal.Id, 100, [5, 6, 7, 28, 29]);
+    }
+
+    private async Task BlockSchedulerAt60MsAsync(ISignalScheduler scheduler, ManualResetEventSlim allowSubmit)
+    {
+        var blockingSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(60));
+        var blockingSinkMock = new SampleBatchSinkMock(timeFake, allowSubmit);
+        await scheduler.ApplyAsync([new SignalPublication(blockingSignal, [blockingSinkMock])], default);
+
+        // Дожидаемся входа в Submit контрольного сигнала. Выйти из него разрешит сам тест.
+        SetTime(60);
+        Assert.Equal(blockingSignal.Id, (await blockingSinkMock.ReadSubmitAsync()).SignalId);
     }
 
     private void SetTime(int elapsedMs) => timeFake.SetUtcNow(start.AddMilliseconds(elapsedMs));
