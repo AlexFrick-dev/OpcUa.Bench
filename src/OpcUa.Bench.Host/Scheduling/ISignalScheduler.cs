@@ -12,6 +12,10 @@ public interface ISignalScheduler
     /// Пустой список получателей прекращает публикацию сигнала. К моменту завершения
     /// операции все вызовы Submit для отключённых пар «сигнал — получатель» завершены.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// В пакете повторяется Signal.Id или один экземпляр получателя указан несколько раз
+    /// для одного сигнала. Весь пакет отклоняется, прежние расписания и получатели сохраняются.
+    /// </exception>
     Task ApplyAsync(
         IReadOnlyList<SignalPublication> publications,
         CancellationToken cancellationToken);
