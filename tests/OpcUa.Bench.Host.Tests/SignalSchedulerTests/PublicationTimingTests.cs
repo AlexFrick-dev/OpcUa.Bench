@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
+using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
 namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
@@ -11,6 +12,8 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Если одинаковые сигналы подключены в 15 и 35 мс от запуска приложения, в 100 мс
 /// планировщик передаёт для обоих одинаковые метки и значения за полное окно [50, 100) мс.
 /// Если новый сигнал подключён в 75 мс, в первую пачку в 100 мс входят только отсчёты за 80 и 90 мс.
+/// При повторном подключении с тем же Id и новым типом данных планировщик пропускает
+/// отсчёты за время отключения и продолжает публикацию по общей сетке времени.
 /// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
 /// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
 /// </summary>
@@ -122,6 +125,69 @@ public sealed class PublicationTimingTests : SchedulerTestBase
 
         await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
         Assert.Equal(1, sinkMock.BatchCount);
+    }
+
+    [Fact]
+    public async Task SignalReaddedWithNewDataTypeSkipsSamplesFromDisconnectedInterval()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var intSignal = new SignalDefinition(signal.Id, signal.Name, signal.Grid, signal.SubmitInterval,
+            new ManualSourceDefinition(signal.Grid.Period, [SignalValue.From(42)]));
+        var doubleSignal = signal;
+        var controlSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(125));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        var controlSinkMock = new SampleBatchSinkMock(timeFake);
+
+        await scheduler.ApplyAsync([
+            new SignalPublication(intSignal, [sinkMock]),
+            new SignalPublication(controlSignal, [controlSinkMock])
+        ], default);
+
+        timeFake.SetUtcNow(start.AddMilliseconds(50));
+        var first = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, first.SignalId);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), first.Elapsed);
+        Assert.Equal(SamplesPerWindow, first.Samples.Length);
+        Assert.All(first.Samples, (sample, i) =>
+        {
+            Assert.Equal(start.AddMilliseconds(i * 10), sample.SourceTimestamp);
+            Assert.Equal(42, sample.Value.AsInt32());
+        });
+
+        timeFake.SetUtcNow(start.AddMilliseconds(75));
+        await scheduler.ApplyAsync([new SignalPublication(intSignal, [])], default);
+
+        // Контрольная публикация подтверждает, что планировщик прошёл срок 100 мс.
+        timeFake.SetUtcNow(start.AddMilliseconds(125));
+        await controlSinkMock.ReadSubmitAsync();
+        Assert.Equal(1, sinkMock.BatchCount);
+
+        timeFake.SetUtcNow(start.AddMilliseconds(135));
+        await scheduler.ApplyAsync([new SignalPublication(doubleSignal, [sinkMock])], default);
+
+        timeFake.SetUtcNow(start.AddMilliseconds(150));
+        var resumed = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, resumed.SignalId);
+        Assert.Equal(TimeSpan.FromMilliseconds(150), resumed.Elapsed);
+        var sample = Assert.Single(resumed.Samples);
+        Assert.Equal(start.AddMilliseconds(140), sample.SourceTimestamp);
+        Assert.Equal(4, sample.Value.AsDouble(), 8);
+
+        timeFake.SetUtcNow(start.AddMilliseconds(200));
+        var full = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, full.SignalId);
+        Assert.Equal(TimeSpan.FromMilliseconds(200), full.Elapsed);
+        Assert.Equal(SamplesPerWindow, full.Samples.Length);
+        Assert.All(full.Samples, (item, i) =>
+        {
+            Assert.Equal(start.AddMilliseconds(150 + i * 10), item.SourceTimestamp);
+            Assert.Equal(5 + i, item.Value.AsDouble(), 8);
+        });
+
+        await scheduler.ApplyAsync([new SignalPublication(doubleSignal, [])], default);
+        Assert.Equal(3, sinkMock.BatchCount);
     }
 
     [Theory]
