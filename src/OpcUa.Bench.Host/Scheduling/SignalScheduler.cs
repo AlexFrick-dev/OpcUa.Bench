@@ -87,7 +87,7 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                     throw new ArgumentException($"У сигнала {signal.Id} повторяется получатель.", nameof(publications));
 
                 var schedule = active.TryGetValue(signal.Id, out var current)
-                    ? current.Schedule.WithShape(signal, sources, receivedAt)
+                    ? current.Schedule.WithDefinition(signal, sources, receivedAt)
                     : new SignalSchedule(signal, sources, clock, receivedAt);
                 next[signal.Id] = new ScheduledPublication(schedule, destinations);
             }

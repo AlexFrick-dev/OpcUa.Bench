@@ -9,56 +9,114 @@ public sealed class SignalSchedule
 {
     private readonly SignalDefinition signal;
     private readonly PublicationClock clock;
-    private readonly long step;
-    private readonly long interval;
-    private long nextIndex;
-    private ISampleSource source;
-    private ImmutableQueue<(long FirstIndex, ISampleSource Source)> changes = [];
+    // Левая граница ещё не переданной части сигнала в тиках от запуска приложения.
+    private long position;
+    private ImmutableList<(long From, long Step, ISampleSource Source)> grids;
+    private ImmutableList<(long From, long Interval)> intervals;
 
     public SignalSchedule(SignalDefinition signal, ISampleSourceFactory sources,
         PublicationClock clock, TimeSpan connectedAt)
-        : this(signal, clock, sources.Create(signal), FirstIndexAtOrAfter(connectedAt.Ticks, signal.Grid.SampleStep.Ticks))
-    {
-    }
-
-    private SignalSchedule(SignalDefinition signal, PublicationClock clock, ISampleSource source, long nextIndex)
     {
         this.signal = signal;
         this.clock = clock;
-        this.source = source;
-        this.nextIndex = nextIndex;
-        step = signal.Grid.SampleStep.Ticks;
-        interval = signal.SubmitInterval.Ticks;
+        position = connectedAt.Ticks;
+        grids = [(position, signal.Grid.SampleStep.Ticks, sources.Create(signal))];
+        intervals = [(0, signal.SubmitInterval.Ticks)];
     }
 
-    internal SignalSchedule WithShape(SignalDefinition updated, ISampleSourceFactory sources, TimeSpan receivedAt)
+    private SignalSchedule(SignalSchedule current, SignalDefinition updated)
     {
-        if (updated.Source == signal.Source || updated.DataType != signal.DataType ||
-            updated.Grid != signal.Grid || updated.SubmitInterval != signal.SubmitInterval)
+        signal = updated;
+        clock = current.clock;
+        position = current.position;
+        grids = current.grids;
+        intervals = current.intervals;
+    }
+
+    internal SignalSchedule WithDefinition(SignalDefinition updated, ISampleSourceFactory sources, TimeSpan receivedAt)
+    {
+        bool changeSamples = updated.Source != signal.Source || updated.Grid != signal.Grid;
+        bool changeInterval = updated.SubmitInterval != signal.SubmitInterval;
+        if (updated.DataType != signal.DataType || (!changeSamples && !changeInterval))
             return this;
 
-        // Пока весь пакет не принят, действующее расписание должно остаться прежним.
-        long firstIndex = FirstIndexAtOrAfter(receivedAt.Ticks, step);
-        return new SignalSchedule(updated, clock, source, nextIndex)
+        // До принятия всего пакета действующее расписание остаётся прежним.
+        var next = new SignalSchedule(this, updated);
+        if (changeSamples)
+            next.grids = grids.Add((receivedAt.Ticks, updated.Grid.SampleStep.Ticks, sources.Create(updated)));
+
+        if (changeInterval)
         {
-            changes = changes.Enqueue((firstIndex, sources.Create(updated)))
-        };
+            // Все изменения одного окна вступают в силу на одной границе.
+            long boundary = WindowEnd(receivedAt.Ticks);
+            var change = (boundary, updated.SubmitInterval.Ticks);
+            next.intervals = intervals[^1].From == boundary
+                ? intervals.SetItem(intervals.Count - 1, change)
+                : intervals.Add(change);
+        }
+        return next;
+    }
+
+    private int IntervalIndexAt(long ticks)
+    {
+        int i = intervals.Count - 1;
+        while (i > 0 && ticks < intervals[i].From)
+            i--;
+        return i;
+    }
+
+    private long WindowEnd(long ticks)
+    {
+        long interval = intervals[IntervalIndexAt(ticks)].Interval;
+        return checked((ticks / interval + 1) * interval);
+    }
+
+    private long LastCompletedWindowEnd(TimeSpan elapsed)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(elapsed, TimeSpan.Zero);
+        var (from, interval) = intervals[IntervalIndexAt(elapsed.Ticks)];
+        // До первой передачи по новой сетке завершено только предыдущее окно.
+        return Math.Max(from, elapsed.Ticks / interval * interval);
     }
 
     private static long FirstIndexAtOrAfter(long ticks, long step) =>
         ticks == 0 ? 0 : (ticks - 1) / step + 1;
 
+    // Обе границы округляем вверх. Индексы отсчитываются от запуска приложения.
+    private (long First, long End) SampleRange(int i, long end)
+    {
+        var (from, step, _) = grids[i];
+        if (i + 1 < grids.Count)
+            end = Math.Min(end, grids[i + 1].From);
+        return (FirstIndexAtOrAfter(Math.Max(position, from), step), FirstIndexAtOrAfter(end, step));
+    }
+
     /// <summary>Конец окна следующего отсчёта относительно запуска приложения.</summary>
-    public TimeSpan NextDeadline => TimeSpan.FromTicks(checked((nextIndex * step / interval + 1) * interval));
+    public TimeSpan NextDeadline
+    {
+        get
+        {
+            for (int i = 0; i < grids.Count; i++)
+            {
+                var (first, end) = SampleRange(i, long.MaxValue);
+                if (first < end)
+                    return TimeSpan.FromTicks(WindowEnd(checked(first * grids[i].Step)));
+            }
+            throw new OverflowException("В диапазоне TimeSpan нет следующего отсчёта.");
+        }
+    }
 
     /// <summary>Количество ещё не переданных отсчётов во всех завершённых окнах.</summary>
     public long GetPendingCount(TimeSpan elapsed)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(elapsed, TimeSpan.Zero);
-        long end = elapsed.Ticks / interval * interval;
-        // Правая граница открыта. Шаг отсчётов может не делить окно нацело.
-        long endIndex = FirstIndexAtOrAfter(end, step);
-        return Math.Max(0, endIndex - nextIndex);
+        long end = LastCompletedWindowEnd(elapsed);
+        long count = 0;
+        for (int i = 0; i < grids.Count && grids[i].From < end; i++)
+        {
+            var (first, limit) = SampleRange(i, end);
+            count += Math.Max(0, limit - first);
+        }
+        return count;
     }
 
     /// <summary>
@@ -68,28 +126,37 @@ public sealed class SignalSchedule
     public int SubmitDue(TimeSpan elapsed, Span<SignalSample> buffer, ISampleBatchSink destination)
     {
         ArgumentOutOfRangeException.ThrowIfZero(buffer.Length, nameof(buffer));
-        int count = (int)Math.Min(GetPendingCount(elapsed), buffer.Length);
+        long end = LastCompletedWindowEnd(elapsed);
+        int count = 0;
+        long resumeAt = end;
+        for (int i = 0; i < grids.Count && grids[i].From < end; i++)
+        {
+            var (_, step, source) = grids[i];
+            var (first, limit) = SampleRange(i, end);
+            if (first >= limit)
+                continue;
+
+            long stop = first + Math.Min(limit - first, buffer.Length - count);
+            for (long index = first; index < stop; index++)
+            {
+                var timestamp = clock.GetTimestamp(TimeSpan.FromTicks(index * step));
+                buffer[count++] = new SignalSample(timestamp, source.GetValue(index));
+            }
+            if (stop < limit)
+            {
+                resumeAt = stop * step;
+                break;
+            }
+        }
         if (count == 0)
             return 0;
 
-        var current = source;
-        var pending = changes;
-        for (int i = 0; i < count; i++)
-        {
-            long index = nextIndex + i;
-            while (!pending.IsEmpty && pending.Peek().FirstIndex <= index)
-            {
-                current = pending.Peek().Source;
-                pending = pending.Dequeue();
-            }
-            var timestamp = clock.GetTimestamp(TimeSpan.FromTicks(index * step));
-            buffer[i] = new SignalSample(timestamp, current.GetValue(index));
-        }
-
         destination.Submit(signal.Id, buffer[..count]);
-        source = current;
-        changes = pending;
-        nextIndex += count;
+        position = resumeAt;
+        while (grids.Count > 1 && grids[1].From <= position)
+            grids = grids.RemoveAt(0);
+        if (intervals.Count > 1)
+            intervals = intervals.RemoveRange(0, IntervalIndexAt(position));
         return count;
     }
 }
