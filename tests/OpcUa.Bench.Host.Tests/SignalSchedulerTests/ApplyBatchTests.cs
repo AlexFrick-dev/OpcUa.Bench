@@ -9,8 +9,8 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// ApplyAsync сохраняет расписание и получателей сигналов, пропущенных в пакете.
 /// Пустой пакет, повтор прежней конфигурации и отключение сигнала без расписания
 /// сохраняют действующие публикации. При отключении сигнала без расписания источник не создаётся.
-/// Если при создании источника возникает ошибка, ApplyAsync отклоняет весь пакет,
-/// и планировщик продолжает публикации по прежней конфигурации.
+/// Если при создании источника возникает ошибка или в пакете повторяется Signal.Id,
+/// ApplyAsync отклоняет весь пакет и сохраняет прежние расписания и получателей.
 /// </summary>
 public sealed class ApplyBatchTests : SchedulerTestBase
 {
@@ -169,6 +169,45 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         Assert.Equal(0, newSinkMock.BatchCount);
 
         time.Advance(halfWindow);
+        await AssertBothSignalsPublishedOnScheduleAsync(start, secondSignal, firstSinkMock, secondSinkMock);
+
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, []),
+            new SignalPublication(secondSignal, [])
+        ], default);
+        Assert.Equal(2, firstSinkMock.BatchCount);
+        Assert.Equal(1, secondSinkMock.BatchCount);
+        Assert.Equal(0, newSinkMock.BatchCount);
+    }
+
+    [Fact]
+    public async Task DuplicateSignalIdRejectsEntireBatchAndPreservesPublications()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
+        var duplicate = new SignalDefinition(secondSignal.Id, SignalName.Parse("Мощность"),
+            secondSignal.Grid, secondSignal.SubmitInterval, secondSignal.Source);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var firstSinkMock = new SampleBatchSinkMock(timeFake);
+        var secondSinkMock = new SampleBatchSinkMock(timeFake);
+        var newSinkMock = new SampleBatchSinkMock(timeFake);
+
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, [firstSinkMock]),
+            new SignalPublication(secondSignal, [secondSinkMock])
+        ], default);
+        timeFake.SetUtcNow(start.AddMilliseconds(50));
+        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await firstSinkMock.ReadSubmitAsync());
+
+        timeFake.SetUtcNow(start.AddMilliseconds(75));
+        await Assert.ThrowsAnyAsync<Exception>(() => scheduler.ApplyAsync([
+            new SignalPublication(secondSignal, [newSinkMock]),
+            new SignalPublication(signal, []),
+            new SignalPublication(duplicate, [])
+        ], default));
+
+        timeFake.SetUtcNow(start.AddMilliseconds(100));
         await AssertBothSignalsPublishedOnScheduleAsync(start, secondSignal, firstSinkMock, secondSinkMock);
 
         await scheduler.ApplyAsync([
