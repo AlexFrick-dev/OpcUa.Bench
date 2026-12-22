@@ -11,6 +11,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// При смене периода фаза по обе стороны границы отсчитывается от запуска приложения.
 /// После смены интервала передачи текущее окно завершается в прежний срок.
 /// Следующее окно заканчивается на первой отметке новой сетки строго после этого срока.
+/// При нескольких изменениях за окно действует только последний принятый интервал.
 /// </summary>
 public sealed class TimingChangeTests : SchedulerTestBase
 {
@@ -74,6 +75,22 @@ public sealed class TimingChangeTests : SchedulerTestBase
         await AssertBatchAsync(160, (100, 0), (110, 1), (120, 2), (130, 3), (140, 4), (150, 5));
         await AssertBatchAsync(240, (160, 6), (170, 7), (180, 8), (190, 9), (200, 0), (210, 1), (220, 2), (230, 3));
         Assert.Equal(4, sinkMock.BatchCount);
+    }
+
+    [Fact]
+    public async Task LastSubmitIntervalChangeInWindowDeterminesNextDeadlines()
+    {
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        await PublishFirstWindowAsync(scheduler);
+
+        await ChangeTimingAsync(scheduler, atMs: 65, intervalMs: 80);
+        await ChangeTimingAsync(scheduler, atMs: 85, intervalMs: 60);
+
+        await AssertBatchAsync(100, (50, 5), (60, 6), (70, 7), (80, 8), (90, 9));
+        await AssertBatchAsync(120, (100, 0), (110, 1));
+        await AssertBatchAsync(180, (120, 2), (130, 3), (140, 4), (150, 5), (160, 6), (170, 7));
+        await AssertBatchAsync(240, (180, 8), (190, 9), (200, 0), (210, 1), (220, 2), (230, 3));
+        Assert.Equal(5, sinkMock.BatchCount);
     }
 
     private async Task PublishFirstWindowAsync(ISignalScheduler scheduler)
