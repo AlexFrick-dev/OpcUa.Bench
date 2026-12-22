@@ -13,6 +13,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Отключение последнего получателя дожидается текущего Submit, отбрасывает незавершённое
 /// окно и останавливает вычисление отсчётов. Для двух сигналов у одного получателя
 /// планировщик вызывает Submit отдельно по каждому сигналу.
+/// После отключения от всех сигналов планировщик не удерживает получателя в памяти.
 /// </summary>
 public sealed class SinkDeliveryTests : SchedulerTestBase
 {
@@ -234,6 +235,41 @@ public sealed class SinkDeliveryTests : SchedulerTestBase
         await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
         Assert.Equal(3, remainingSinkMock.BatchCount);
         Assert.Equal(1, removedSinkMock.BatchCount);
+    }
+
+    [Fact]
+    public async Task SinkRemovedFromAllSignalsCanBeCollectedWhileSchedulerIsRunning()
+    {
+        var timeFake = new FakeTimeProvider();
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var secondSignal = CreateSecondSignal(signal.SubmitInterval);
+
+        // Тесту после подписки нужна только слабая ссылка на получателя.
+        async Task<WeakReference<SampleBatchSinkMock>> SubscribeAsync()
+        {
+            var sinkMock = new SampleBatchSinkMock(timeFake);
+            await scheduler.ApplyAsync([
+                new SignalPublication(signal, [sinkMock]),
+                new SignalPublication(secondSignal, [sinkMock])
+            ], default);
+            timeFake.Advance(signal.SubmitInterval);
+            var first = await sinkMock.ReadBatchAsync();
+            var second = await sinkMock.ReadBatchAsync();
+            Assert.Equivalent(new[] { signal.Id, secondSignal.Id }, new[] { first.SignalId, second.SignalId });
+            return new WeakReference<SampleBatchSinkMock>(sinkMock);
+        }
+
+        var sinkReference = await SubscribeAsync();
+        await scheduler.ApplyAsync([
+            new SignalPublication(signal, []),
+            new SignalPublication(secondSignal, [])
+        ], default);
+
+        // Дадим завершиться продолжениям, из которых тест мог возобновиться синхронно.
+        await Task.Yield();
+        GC.Collect();
+        Assert.False(sinkReference.TryGetTarget(out _));
+        GC.KeepAlive(scheduler);
     }
 
     [Fact]
