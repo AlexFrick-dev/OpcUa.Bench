@@ -9,6 +9,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// При смене формы сигнала планировщик сохраняет фазу и срок передачи.
 /// В одной пачке каждый отсчёт вычисляется по форме, действовавшей в момент его SourceTimestamp.
 /// Отсчёт на границе изменения уже использует новую форму.
+/// При нескольких изменениях за окно пачка учитывает и промежуточные формы.
 /// </summary>
 public sealed class ShapeChangeTests : SchedulerTestBase
 {
@@ -54,6 +55,21 @@ public sealed class ShapeChangeTests : SchedulerTestBase
 
         SetTime(100);
         await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 17, 18, 19]);
+    }
+
+    [Fact]
+    public async Task MultipleShapeChangesInOneWindowPreserveIntermediateValues()
+    {
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        await PublishFirstWindowAsync(scheduler);
+
+        SetTime(65);
+        await scheduler.ApplyAsync([new SignalPublication(WithOffset(signal, 15), [sinkMock])], default);
+        SetTime(85);
+        await scheduler.ApplyAsync([new SignalPublication(WithOffset(signal, 25), [sinkMock])], default);
+
+        SetTime(100);
+        await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 17, 18, 29]);
     }
 
     private void SetTime(int elapsedMs) => timeFake.SetUtcNow(start.AddMilliseconds(elapsedMs));
