@@ -11,6 +11,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Отсчёт на границе изменения уже использует новую форму.
 /// При нескольких изменениях за окно пачка учитывает и промежуточные формы.
 /// Если пакет ждал в очереди, для всех его сигналов действует единое время входа в ApplyAsync.
+/// Просроченная пачка учитывает все накопившиеся изменения по времени входа каждого пакета.
 /// </summary>
 public sealed class ShapeChangeTests : SchedulerTestBase
 {
@@ -107,6 +108,38 @@ public sealed class ShapeChangeTests : SchedulerTestBase
         SetTime(100);
         await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 7, 18, 19]);
         await AssertSecondBatchAsync(secondSinkMock, secondSignal.Id, 100, [5, 6, 7, 28, 29]);
+    }
+
+    [Fact]
+    public async Task OverdueBatchIncludesAllQueuedChangesAtTheirApplyTimes()
+    {
+        using var allowSubmit = new ManualResetEventSlim();
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        await PublishFirstWindowAsync(scheduler);
+
+        Task firstChange;
+        Task secondChange;
+        try
+        {
+            await BlockSchedulerAt60MsAsync(scheduler, allowSubmit);
+
+            SetTime(65);
+            firstChange = scheduler.ApplyAsync([new SignalPublication(WithOffset(signal, 15), [sinkMock])], default);
+            SetTime(85);
+            secondChange = scheduler.ApplyAsync([new SignalPublication(WithOffset(signal, 25), [sinkMock])], default);
+
+            SetTime(110);
+            Assert.False(firstChange.IsCompleted);
+            Assert.False(secondChange.IsCompleted);
+            Assert.Equal(1, sinkMock.BatchCount);
+        }
+        finally
+        {
+            allowSubmit.Set();
+        }
+
+        await Task.WhenAll(firstChange, secondChange).WaitAsync(TestTimeout);
+        await AssertSecondBatchAsync(sinkMock, signal.Id, 110, [5, 6, 17, 18, 29]);
     }
 
     private async Task BlockSchedulerAt60MsAsync(ISignalScheduler scheduler, ManualResetEventSlim allowSubmit)
