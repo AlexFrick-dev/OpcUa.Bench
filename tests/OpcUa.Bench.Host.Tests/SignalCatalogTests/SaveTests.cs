@@ -71,6 +71,27 @@ public class SaveTests : IDisposable
         Assert.Equal(changed, Assert.Single(await catalog.GetAllAsync(default)));
     }
 
+    [Fact]
+    public async Task GetAllReturnsEverySignalSavedInBatch()
+    {
+        var first = Signal("Давление");
+        var second = Signal("Температура");
+        await store.SaveSignalAsync(first, default);
+        await store.SaveSignalAsync(second, default);
+        SignalDefinition[] changes =
+        [
+            Signal("Давление", id: first.Id, value: 2, submitMilliseconds: 60),
+            Signal("Температура", id: second.Id, value: 3, submitMilliseconds: 70)
+        ];
+
+        await catalog.SaveAsync(changes, default);
+
+        var saved = await catalog.GetAllAsync(default);
+        Assert.Equal(changes.Length, saved.Count);
+        foreach (var change in changes)
+            Assert.Contains(change, saved);
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
