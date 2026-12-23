@@ -33,7 +33,7 @@ public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
             var changes = GetWaveformChanges(batch, existing);
             await store.SaveSignalsAsync(batch, cancellationToken);
             if (changes.Count > 0)
-                WaveformsChanged?.Invoke(new WaveformChangeSet(changes));
+                NotifyWaveformsChanged(new WaveformChangeSet(changes));
         }
         finally
         {
@@ -51,6 +51,25 @@ public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
         finally
         {
             writeGate.Release();
+        }
+    }
+
+    private void NotifyWaveformsChanged(IWaveformChangeSet changes)
+    {
+        var handlers = WaveformsChanged;
+        if (handlers is null)
+            return;
+
+        foreach (Action<IWaveformChangeSet> handler in handlers.GetInvocationList())
+        {
+            try
+            {
+                handler(changes);
+            }
+            catch (Exception)
+            {
+                // Запись уже завершена. Диагностику ошибок обработчиков добавим отдельно.
+            }
         }
     }
 
