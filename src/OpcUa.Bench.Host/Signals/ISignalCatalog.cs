@@ -3,7 +3,7 @@ namespace OpcUa.Bench.Host.Signals;
 public interface ISignalCatalog
 {
     /// <summary>Передаёт снимок изменений формы после успешного сохранения.</summary>
-    event Action<IWaveformChangeSet> WaveformsChanged;
+    event Action<IWaveformChangeSet>? WaveformsChanged;
 
     Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken);
 

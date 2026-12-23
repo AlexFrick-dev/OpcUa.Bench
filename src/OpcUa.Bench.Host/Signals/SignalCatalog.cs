@@ -1,15 +1,14 @@
 using System.Collections.Immutable;
+using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
 
 namespace OpcUa.Bench.Host.Signals;
 
 public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
 {
-    public event Action<IWaveformChangeSet> WaveformsChanged
-    {
-        add => throw new NotImplementedException();
-        remove => throw new NotImplementedException();
-    }
+    private readonly SemaphoreSlim writeGate = new(1, 1);
+
+    public event Action<IWaveformChangeSet>? WaveformsChanged;
 
     public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
         store.LoadSignalsAsync(cancellationToken);
@@ -22,11 +21,72 @@ public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
     }
 
     public Task SaveAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
-        store.SaveSignalAsync(signal, cancellationToken);
+        SaveAsync([signal], cancellationToken);
 
-    public Task SaveAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken) =>
-        throw new NotImplementedException();
+    public async Task SaveAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken)
+    {
+        var batch = signals.ToImmutableArray();
+        await writeGate.WaitAsync(cancellationToken);
+        try
+        {
+            var existing = (await store.LoadSignalsAsync(cancellationToken)).ToDictionary(signal => signal.Id);
+            var changes = GetWaveformChanges(batch, existing);
+            await store.SaveSignalsAsync(batch, cancellationToken);
+            if (changes.Count > 0)
+                WaveformsChanged?.Invoke(new WaveformChangeSet(changes));
+        }
+        finally
+        {
+            writeGate.Release();
+        }
+    }
 
-    public Task DeleteAsync(Guid signalId, CancellationToken cancellationToken) =>
-        store.DeleteSignalAsync(signalId, cancellationToken);
+    public async Task DeleteAsync(Guid signalId, CancellationToken cancellationToken)
+    {
+        await writeGate.WaitAsync(cancellationToken);
+        try
+        {
+            await store.DeleteSignalAsync(signalId, cancellationToken);
+        }
+        finally
+        {
+            writeGate.Release();
+        }
+    }
+
+    private static List<SignalWaveform> GetWaveformChanges(
+        IReadOnlyList<SignalDefinition> batch, IReadOnlyDictionary<Guid, SignalDefinition> existing)
+    {
+        var changes = new List<SignalWaveform>();
+        var ids = new HashSet<Guid>();
+        foreach (var signal in batch)
+        {
+            if (!ids.Add(signal.Id))
+                throw new ArgumentException($"Сигнал {signal.Id} повторяется в пакете.", nameof(batch));
+
+            if (!existing.TryGetValue(signal.Id, out var previous))
+                continue;
+
+            if (previous.DataType != signal.DataType)
+                throw new InvalidOperationException($"Нельзя изменить тип данных сигнала {signal.Id}.");
+
+            if (previous.Grid != signal.Grid || previous.SubmitInterval != signal.SubmitInterval ||
+                !SourcesMatch(previous.Source, signal.Source))
+            {
+                changes.Add(new SignalWaveform(signal.Id, signal.Grid, signal.Source, signal.SubmitInterval));
+            }
+        }
+        return changes;
+    }
+
+    private static bool SourcesMatch(SignalSourceDefinition previous, SignalSourceDefinition current)
+    {
+        if (previous is ManualSourceDefinition oldManual && current is ManualSourceDefinition newManual)
+        {
+            return oldManual.PointStep == newManual.PointStep &&
+                   oldManual.Interpolation == newManual.Interpolation &&
+                   oldManual.Points.AsSpan().SequenceEqual(newManual.Points.AsSpan());
+        }
+        return previous == current;
+    }
 }

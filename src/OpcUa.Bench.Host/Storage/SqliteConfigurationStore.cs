@@ -78,10 +78,25 @@ public sealed class SqliteConfigurationStore : IConfigurationStore
         return signals;
     }
 
-    public async Task SaveSignalAsync(SignalDefinition signal, CancellationToken cancellationToken)
+    public Task SaveSignalAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
+        SaveSignalsAsync([signal], cancellationToken);
+
+    public async Task SaveSignalsAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken)
     {
         using var connection = OpenConnection(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+        foreach (var signal in signals)
+            await WriteSignalAsync(connection, transaction, signal, cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+    }
+
+    private static async Task WriteSignalAsync(SqliteConnection connection, SqliteTransaction transaction,
+        SignalDefinition signal, CancellationToken cancellationToken)
+    {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO signals (id, full_name, period_ticks, sample_step_ticks, submit_interval_ticks,
                                  source_kind, source_json)

@@ -63,6 +63,9 @@ public class ResolveTests
         public Task SaveSignalAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task SaveSignalsAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task DeleteSignalAsync(Guid signalId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
