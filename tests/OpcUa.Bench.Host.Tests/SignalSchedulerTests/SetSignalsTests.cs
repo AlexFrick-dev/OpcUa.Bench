@@ -10,6 +10,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Первое назначение нескольких ID включает отдельную публикацию каждого сигнала.
 /// При подключении второго получателя общий сигнал сохраняет расписание и приходит обоим с одинаковыми отсчётами.
 /// Отключение второго получателя сохраняет публикации первого и прекращает передачи второму.
+/// После отключения последнего получателя незавершённое окно не передаётся.
 /// </summary>
 public sealed class SetSignalsTests : SchedulerTestBase
 {
@@ -119,6 +120,31 @@ public sealed class SetSignalsTests : SchedulerTestBase
         timeFake.Advance(TimeSpan.FromMilliseconds(10));
         Assert.Equal(probe.SignalId, (await probeSinkMock.ReadBatchAsync()).SignalId);
         Assert.Equal(2, secondSinkMock.BatchCount);
+    }
+
+    [Fact]
+    public async Task DisconnectingLastSinkDiscardsPendingWindow()
+    {
+        var timeFake = new FakeTimeProvider();
+        var a = CreateWaveform();
+        var b = CreateWaveform();
+        var probe = CreateWaveform(60);
+        var catalogStub = new SignalCatalogStub(a, b, probe);
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        var probeSinkMock = new SampleBatchSinkMock(timeFake);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+
+        await scheduler.SetSignalsAsync(sinkMock, [a.SignalId, b.SignalId], default);
+        await scheduler.SetSignalsAsync(probeSinkMock, [probe.SignalId], default);
+        var halfWindow = a.SubmitInterval / 2;
+        timeFake.Advance(halfWindow);
+
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
+        timeFake.Advance(probe.SubmitInterval - halfWindow);
+
+        Assert.Equal(probe.SignalId, (await probeSinkMock.ReadBatchAsync()).SignalId);
+        Assert.Equal(0, sinkMock.BatchCount);
     }
 
     private static SignalWaveform CreateWaveform(int intervalMilliseconds = SubmitIntervalMs)
