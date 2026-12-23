@@ -8,6 +8,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// <summary>
 /// При назначении сигнала по ID планировщик публикует первую пачку по настройкам из каталога.
 /// Первое назначение нескольких ID включает отдельную публикацию каждого сигнала.
+/// При подключении второго получателя общий сигнал сохраняет расписание и приходит обоим с одинаковыми отсчётами.
 /// </summary>
 public sealed class SetSignalsTests : SchedulerTestBase
 {
@@ -53,6 +54,36 @@ public sealed class SetSignalsTests : SchedulerTestBase
 
         await ReadPairAsync(sinkMock, a.SignalId, b.SignalId);
         Assert.Equal(2, sinkMock.BatchCount);
+    }
+
+    [Fact]
+    public async Task SecondSinkJoinsExistingScheduleForSharedSignal()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var a = CreateWaveform();
+        var b = CreateWaveform();
+        var c = CreateWaveform();
+        var catalogStub = new SignalCatalogStub(a, b, c);
+        var firstSinkMock = new SampleBatchSinkMock(timeFake);
+        var secondSinkMock = new SampleBatchSinkMock(timeFake);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+
+        await scheduler.SetSignalsAsync(firstSinkMock, [a.SignalId, b.SignalId], default);
+        timeFake.Advance(b.SubmitInterval);
+        await ReadPairAsync(firstSinkMock, a.SignalId, b.SignalId);
+
+        timeFake.Advance(TimeSpan.FromMilliseconds(15));
+        await scheduler.SetSignalsAsync(secondSinkMock, [b.SignalId, c.SignalId], default);
+        timeFake.Advance(TimeSpan.FromMilliseconds(35));
+
+        var first = await ReadPairAsync(firstSinkMock, a.SignalId, b.SignalId);
+        var second = await ReadPairAsync(secondSinkMock, c.SignalId, b.SignalId);
+        Assert.Equal(b.SubmitInterval * 2, first.Elapsed);
+        Assert.Equal(first.Elapsed, second.Elapsed);
+        Assert.Equal(first.Samples, second.Samples);
+        AssertWindowSamples(start, first.Samples, windowIndex: 1);
     }
 
     private static SignalWaveform CreateWaveform(int intervalMilliseconds = SubmitIntervalMs)
