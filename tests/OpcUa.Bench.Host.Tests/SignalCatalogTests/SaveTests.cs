@@ -8,6 +8,7 @@ namespace OpcUa.Bench.Host.Tests.SignalCatalogTests;
 
 /// <summary>
 /// Каталог сохраняет определения сигналов и публикует снимки изменений форм существующих сигналов.
+/// Ошибка обработчика снимка не меняет результат уже выполненного сохранения.
 /// </summary>
 public class SaveTests : IDisposable
 {
@@ -120,6 +121,25 @@ public class SaveTests : IDisposable
         Assert.Single(events);
         Assert.NotNull(readDuringEvent);
         Assert.Equal(changed, Assert.Single(await readDuringEvent));
+    }
+
+    [Fact]
+    public async Task SaveSucceedsWhenWaveformsChangedHandlerThrows()
+    {
+        var original = Signal("Ток");
+        await store.SaveSignalAsync(original, default);
+        var changed = Signal("Ток", id: original.Id, value: 2);
+        bool handlerCalled = false;
+        catalog.WaveformsChanged += _ =>
+        {
+            handlerCalled = true;
+            throw new InvalidOperationException("Планировщик не принял снимок.");
+        };
+
+        await catalog.SaveAsync(changed, default);
+
+        Assert.True(handlerCalled);
+        Assert.Equal(changed, Assert.Single(await catalog.GetAllAsync(default)));
     }
 
     [Fact]
