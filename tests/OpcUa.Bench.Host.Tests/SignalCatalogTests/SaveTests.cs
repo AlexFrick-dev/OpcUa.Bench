@@ -196,6 +196,20 @@ public class SaveTests : IDisposable
             change => AssertWaveform(second, Assert.Single(change.GetWaveforms([original.Id]))));
     }
 
+    [Fact]
+    public async Task RenamingSignalPersistsNameWithoutPublishingChanges()
+    {
+        var original = Signal("Ток");
+        await store.SaveSignalAsync(original, default);
+        var renamed = Signal("ТокНасоса", id: original.Id);
+        var events = Observe(catalog);
+
+        await catalog.SaveAsync(renamed, default);
+
+        Assert.Empty(events);
+        Assert.Equal(renamed, Assert.Single(await catalog.GetAllAsync(default)));
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
