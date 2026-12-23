@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using OpcUa.Bench.Host.OpcUa;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
@@ -119,6 +120,26 @@ public class SaveTests : IDisposable
         Assert.Single(events);
         Assert.NotNull(readDuringEvent);
         Assert.Equal(changed, Assert.Single(await readDuringEvent));
+    }
+
+    [Fact]
+    public async Task FailedBatchDoesNotPublishChangesOrPersistEarlierWrites()
+    {
+        var first = Signal("Давление");
+        var second = Signal("Температура");
+        await store.SaveSignalAsync(first, default);
+        await store.SaveSignalAsync(second, default);
+        SignalDefinition[] changes =
+        [
+            Signal("Давление", id: first.Id, value: 2),
+            Signal("Давление", id: second.Id, value: 3)
+        ];
+        var events = Observe(catalog);
+
+        await Assert.ThrowsAsync<SqliteException>(() => catalog.SaveAsync(changes, default));
+
+        Assert.Empty(events);
+        Assert.Equal(new[] { first, second }, await catalog.GetAllAsync(default));
     }
 
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
