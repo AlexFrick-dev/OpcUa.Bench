@@ -142,6 +142,25 @@ public class SaveTests : IDisposable
         Assert.Equal(new[] { first, second }, await catalog.GetAllAsync(default));
     }
 
+    [Fact]
+    public async Task CancellationBeforeWriteKeepsPreviousSettingsAndPublishesNothing()
+    {
+        var original = Signal("Ток");
+        var changed = Signal("Ток", id: original.Id, value: 2);
+        var storeFake = new ConfigurationStoreFake(original);
+        var delayedCatalog = new SignalCatalog(storeFake);
+        var events = Observe(delayedCatalog);
+        using var cancellation = new CancellationTokenSource();
+        var save = delayedCatalog.SaveAsync([changed], cancellation.Token);
+
+        await storeFake.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => save);
+        Assert.Empty(events);
+        Assert.Equal(original, Assert.Single(await delayedCatalog.GetAllAsync(default)));
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
