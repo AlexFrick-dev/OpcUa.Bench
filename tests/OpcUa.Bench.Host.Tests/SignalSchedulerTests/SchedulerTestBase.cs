@@ -64,6 +64,8 @@ public abstract class SchedulerTestBase
             return sourceSpy;
         }
 
+        public ISampleSource Create(SignalWaveform waveform) => throw new NotSupportedException();
+
         public IEnumerable<long> GetValueCallsFor(Guid signalId) =>
             CreateCalls.Where(call => call.SignalId == signalId)
                 .SelectMany(call => call.SourceSpy?.GetValueCalls ?? []);

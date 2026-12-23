@@ -16,6 +16,8 @@ public sealed class SampleSourceFactory : ISampleSourceFactory
         _ => throw new NotSupportedException($"Неизвестный источник {signal.Source.GetType().Name}.")
     };
 
+    public ISampleSource Create(SignalWaveform waveform) => throw new NotImplementedException();
+
     private sealed class Direct(ManualSourceDefinition source) : ISampleSource
     {
         public SignalValue GetValue(long sampleIndex) =>
