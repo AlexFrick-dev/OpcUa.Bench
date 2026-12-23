@@ -13,6 +13,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// После отключения последнего получателя незавершённое окно не передаётся.
 /// При замене набора общие сигналы сохраняют фазу, а публикации соответствуют новому набору.
 /// Неизвестный ID приводит к отклонению замены целиком.
+/// Повторяющийся ID приводит к отклонению замены целиком.
 /// </summary>
 public sealed class SetSignalsTests : SchedulerTestBase
 {
@@ -209,6 +210,10 @@ public sealed class SetSignalsTests : SchedulerTestBase
         Assert.Equal(2, sinkMock.BatchCount);
         await ReadPairAsync(sinkMock, a.SignalId, b.SignalId);
     }
+
+    [Fact]
+    public Task DuplicateSignalIdRejectsEntireReplacement() =>
+        AssertReplacementRejectedAsync((b, c) => [b, c, c]);
 
     private static SignalWaveform CreateWaveform(int intervalMilliseconds = SubmitIntervalMs)
     {
