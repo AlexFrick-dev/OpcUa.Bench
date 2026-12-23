@@ -59,6 +59,18 @@ public class SaveTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task GetAllReturnsSettingsFromSingleSave()
+    {
+        var original = Signal("Ток");
+        await store.SaveSignalAsync(original, default);
+        var changed = Signal("Ток", id: original.Id, value: 2, submitMilliseconds: 70);
+
+        await catalog.SaveAsync(changed, default);
+
+        Assert.Equal(changed, Assert.Single(await catalog.GetAllAsync(default)));
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
