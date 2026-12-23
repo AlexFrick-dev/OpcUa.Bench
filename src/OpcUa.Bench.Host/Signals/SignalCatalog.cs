@@ -13,8 +13,13 @@ public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
     public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
         store.LoadSignalsAsync(cancellationToken);
 
-    public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
-        IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) => throw new NotImplementedException();
+    public async Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
+        IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken)
+    {
+        var ids = signalIds.ToHashSet();
+        var signals = await GetAllAsync(cancellationToken);
+        return signals.Where(signal => ids.Contains(signal.Id)).Select(signal => signal.ToWaveform()).ToImmutableArray();
+    }
 
     public async Task<IReadOnlyList<SignalDefinition>> ResolveAsync(
         SignalSelection selection, CancellationToken cancellationToken)
@@ -95,7 +100,7 @@ public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
             if (previous.Grid != signal.Grid || previous.SubmitInterval != signal.SubmitInterval ||
                 !SourcesMatch(previous.Source, signal.Source))
             {
-                changes.Add(new SignalWaveform(signal.Id, signal.Grid, signal.Source, signal.SubmitInterval));
+                changes.Add(signal.ToWaveform());
             }
         }
         return changes;
