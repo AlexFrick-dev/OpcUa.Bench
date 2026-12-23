@@ -8,5 +8,5 @@ public sealed record SignalWaveform(
     SignalSourceDefinition Source,
     TimeSpan SubmitInterval)
 {
-    public SignalDataType DataType { get; }
+    public SignalDataType DataType => Source.DataType;
 }
