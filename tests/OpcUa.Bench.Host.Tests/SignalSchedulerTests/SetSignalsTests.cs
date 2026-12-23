@@ -14,6 +14,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// При замене набора общие сигналы сохраняют фазу, а публикации соответствуют новому набору.
 /// Неизвестный ID приводит к отклонению замены целиком.
 /// Повторяющийся ID приводит к отклонению замены целиком.
+/// После отключения последнего получателя новое подключение берёт актуальную форму из каталога.
 /// </summary>
 public sealed class SetSignalsTests : SchedulerTestBase
 {
@@ -215,6 +216,36 @@ public sealed class SetSignalsTests : SchedulerTestBase
     public Task DuplicateSignalIdRejectsEntireReplacement() =>
         AssertReplacementRejectedAsync((b, c) => [b, c, c]);
 
+    [Fact]
+    public async Task ReconnectingAfterLastSinkUsesCurrentCatalogWaveform()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var waveform = CreateWaveform();
+        var catalogStub = new SignalCatalogStub(waveform);
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+
+        await scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId], default);
+        timeFake.Advance(waveform.SubmitInterval);
+        await sinkMock.ReadSubmitWithSamplesAsync();
+        timeFake.Advance(TimeSpan.FromMilliseconds(15));
+
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
+        catalogStub.Waveforms = [waveform with { Source = new ConstantSourceDefinition(12.5) }];
+        timeFake.Advance(TimeSpan.FromMilliseconds(85));
+        await scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId], default);
+        timeFake.Advance(waveform.SubmitInterval);
+
+        var batch = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(waveform.SignalId, batch.SignalId);
+        Assert.Equal(TimeSpan.FromMilliseconds(200), batch.Elapsed);
+        Assert.Equal(SamplesPerWindow, batch.Samples.Length);
+        for (int i = 0; i < batch.Samples.Length; i++)
+            AssertSample(batch.Samples[i], start.AddMilliseconds(150 + i * 10));
+    }
+
     private static SignalWaveform CreateWaveform(int intervalMilliseconds = SubmitIntervalMs)
     {
         var grid = new SignalGrid(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(10));
@@ -238,6 +269,8 @@ public sealed class SetSignalsTests : SchedulerTestBase
 
     private sealed class SignalCatalogStub(params SignalWaveform[] waveforms) : ISignalCatalog
     {
+        public IReadOnlyList<SignalWaveform> Waveforms { get; set; } = waveforms;
+
         public event Action<IWaveformChangeSet>? WaveformsChanged
         {
             add => throw new NotSupportedException();
@@ -246,7 +279,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
 
         public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
             IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SignalWaveform>>(waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray());
+            Task.FromResult<IReadOnlyList<SignalWaveform>>(Waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray());
 
         public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
