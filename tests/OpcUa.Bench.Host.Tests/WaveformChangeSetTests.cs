@@ -5,6 +5,7 @@ namespace OpcUa.Bench.Host.Tests;
 
 /// <summary>
 /// Снимок возвращает формы этого сохранения по запрошенным идентификаторам.
+/// SignalIds перечисляет идентификаторы всех форм снимка.
 /// </summary>
 public class WaveformChangeSetTests
 {
@@ -21,6 +22,22 @@ public class WaveformChangeSetTests
         Assert.Equal(2, waveforms.Count);
         Assert.Contains(second, waveforms);
         Assert.Contains(third, waveforms);
+    }
+
+    [Fact]
+    public void SignalIdsListsAllFormsInSnapshot()
+    {
+        var first = CreateWaveform(45);
+        var second = CreateWaveform(50);
+        var third = CreateWaveform(55);
+        var changeSet = new WaveformChangeSet([first, second, third]);
+
+        var signalIds = changeSet.SignalIds;
+
+        Assert.Equal(3, signalIds.Count);
+        Assert.Contains(first.SignalId, signalIds);
+        Assert.Contains(second.SignalId, signalIds);
+        Assert.Contains(third.SignalId, signalIds);
     }
 
     private static SignalWaveform CreateWaveform(int submitIntervalMilliseconds)
