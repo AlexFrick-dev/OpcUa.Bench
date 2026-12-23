@@ -224,6 +224,18 @@ public class SaveTests : IDisposable
         Assert.Empty(events);
     }
 
+    [Fact]
+    public async Task CreatingSignalPersistsSettingsWithoutPublishingChanges()
+    {
+        var created = Signal("Ток");
+        var events = Observe(catalog);
+
+        await catalog.SaveAsync(created, default);
+
+        Assert.Empty(events);
+        Assert.Equal(created, Assert.Single(await catalog.GetAllAsync(default)));
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
