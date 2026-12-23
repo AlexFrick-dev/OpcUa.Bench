@@ -161,6 +161,24 @@ public class SaveTests : IDisposable
         Assert.Equal(original, Assert.Single(await delayedCatalog.GetAllAsync(default)));
     }
 
+    [Fact]
+    public async Task ChangingExistingDataTypeRejectsTheWholeBatch()
+    {
+        var first = Signal("Давление");
+        var second = Signal("Температура");
+        await store.SaveSignalAsync(first, default);
+        await store.SaveSignalAsync(second, default);
+        var changedType = new SignalDefinition(second.Id, second.Name, second.Grid, second.SubmitInterval,
+            new ManualSourceDefinition(second.Grid.Period, [SignalValue.From(true)]));
+        SignalDefinition[] changes = [Signal("Давление", id: first.Id, value: 2), changedType];
+        var events = Observe(catalog);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.SaveAsync(changes, default));
+
+        Assert.Empty(events);
+        Assert.Equal(new[] { first, second }, await catalog.GetAllAsync(default));
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
