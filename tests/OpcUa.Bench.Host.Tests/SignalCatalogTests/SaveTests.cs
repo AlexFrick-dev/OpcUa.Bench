@@ -1,3 +1,4 @@
+using OpcUa.Bench.Host.OpcUa;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
@@ -92,6 +93,34 @@ public class SaveTests : IDisposable
             Assert.Contains(change, saved);
     }
 
+    [Fact]
+    public async Task WaveformsChangedWaitsForWriteAndCanReadSavedSettings()
+    {
+        var original = Signal("Ток");
+        var changed = Signal("Ток", id: original.Id, value: 2);
+        var storeFake = new ConfigurationStoreFake(original);
+        var delayedCatalog = new SignalCatalog(storeFake);
+        var events = Observe(delayedCatalog);
+        Task<IReadOnlyList<SignalDefinition>>? readDuringEvent = null;
+        delayedCatalog.WaveformsChanged += _ => readDuringEvent = delayedCatalog.GetAllAsync(default);
+        var save = delayedCatalog.SaveAsync([changed], default);
+
+        await storeFake.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            Assert.Empty(events);
+        }
+        finally
+        {
+            storeFake.ReleaseWrite.SetResult();
+            await save;
+        }
+
+        Assert.Single(events);
+        Assert.NotNull(readDuringEvent);
+        Assert.Equal(changed, Assert.Single(await readDuringEvent));
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
@@ -107,4 +136,37 @@ public class SaveTests : IDisposable
 
     private static void AssertWaveform(SignalDefinition expected, SignalWaveform actual) =>
         Assert.Equal(new SignalWaveform(expected.Id, expected.Grid, expected.Source, expected.SubmitInterval), actual);
+
+    private sealed class ConfigurationStoreFake(SignalDefinition signal) : IConfigurationStore
+    {
+        private SignalDefinition saved = signal;
+
+        public TaskCompletionSource WriteStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<IReadOnlyList<SignalDefinition>> LoadSignalsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<SignalDefinition>>([saved]);
+
+        public Task SaveSignalAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
+            SaveSignalsAsync([signal], cancellationToken);
+
+        public async Task SaveSignalsAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken)
+        {
+            WriteStarted.SetResult();
+            await ReleaseWrite.Task.WaitAsync(cancellationToken);
+            saved = Assert.Single(signals);
+        }
+
+        public Task DeleteSignalAsync(Guid signalId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<OpcUaServerConfiguration>> LoadServersAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task SaveServerAsync(OpcUaServerConfiguration server, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task DeleteServerAsync(Guid serverId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
 }
