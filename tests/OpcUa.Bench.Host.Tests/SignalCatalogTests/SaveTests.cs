@@ -37,6 +37,28 @@ public class SaveTests : IDisposable
         AssertWaveform(changed, Assert.Single(snapshot.GetWaveforms([changed.Id])));
     }
 
+    [Fact]
+    public async Task SavingBatchPublishesOneSnapshotWithAllChangedWaveforms()
+    {
+        SignalDefinition[] originals = [Signal("Ток"), Signal("Давление"), Signal("Температура")];
+        foreach (var original in originals)
+            await store.SaveSignalAsync(original, default);
+
+        var changes = originals.Select((signal, index) =>
+            Signal(signal.Name.FullName, id: signal.Id, value: index + 2)).ToArray();
+        var events = Observe(catalog);
+
+        await catalog.SaveAsync(changes, default);
+
+        var snapshot = Assert.Single(events);
+        Assert.Equal(changes.Length, snapshot.SignalIds.Count);
+        foreach (var change in changes)
+        {
+            Assert.Contains(change.Id, snapshot.SignalIds);
+            AssertWaveform(change, Assert.Single(snapshot.GetWaveforms([change.Id])));
+        }
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
