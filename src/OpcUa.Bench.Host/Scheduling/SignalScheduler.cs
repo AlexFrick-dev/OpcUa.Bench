@@ -23,6 +23,10 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
         worker = Task.Run(RunAsync);
     }
 
+    public Task SetSignalsAsync(
+        ISampleBatchSink sink, IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
+        throw new NotImplementedException();
+
     public async Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken)
     {
         LinkedListNode<TaskCompletionSource> turn;
