@@ -13,6 +13,9 @@ public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
     public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
         store.LoadSignalsAsync(cancellationToken);
 
+    public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
+        IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) => throw new NotImplementedException();
+
     public async Task<IReadOnlyList<SignalDefinition>> ResolveAsync(
         SignalSelection selection, CancellationToken cancellationToken)
     {

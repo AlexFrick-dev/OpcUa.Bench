@@ -7,6 +7,10 @@ public interface ISignalCatalog
 
     Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken);
 
+    /// <summary>Возвращает формы существующих сигналов с запрошенными идентификаторами.</summary>
+    Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
+        IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken);
+
     /// <summary>Снимок состава публикации без повторов, по одному определению на группу тегов.</summary>
     Task<IReadOnlyList<SignalDefinition>> ResolveAsync(SignalSelection selection, CancellationToken cancellationToken);
 
