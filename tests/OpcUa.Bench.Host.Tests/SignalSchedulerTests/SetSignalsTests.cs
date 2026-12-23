@@ -7,6 +7,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
 /// <summary>
 /// При назначении сигнала по ID планировщик публикует первую пачку по настройкам из каталога.
+/// Первое назначение нескольких ID включает отдельную публикацию каждого сигнала.
 /// </summary>
 public sealed class SetSignalsTests : SchedulerTestBase
 {
@@ -36,13 +37,46 @@ public sealed class SetSignalsTests : SchedulerTestBase
             sample => AssertSample(sample, start + step * 2));
     }
 
+    [Fact]
+    public async Task AssigningTwoSignalsPublishesBothToFirstSink()
+    {
+        var timeFake = new FakeTimeProvider();
+        var a = CreateWaveform();
+        var b = CreateWaveform();
+        var catalogStub = new SignalCatalogStub(a, b);
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+
+        await scheduler.SetSignalsAsync(sinkMock, [a.SignalId, b.SignalId], default);
+        timeFake.Advance(a.SubmitInterval);
+
+        await ReadPairAsync(sinkMock, a.SignalId, b.SignalId);
+        Assert.Equal(2, sinkMock.BatchCount);
+    }
+
+    private static SignalWaveform CreateWaveform(int intervalMilliseconds = SubmitIntervalMs)
+    {
+        var grid = new SignalGrid(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(10));
+        return new SignalWaveform(Guid.NewGuid(), grid, new SawSourceDefinition(Amplitude: 5, Offset: 5),
+            TimeSpan.FromMilliseconds(intervalMilliseconds));
+    }
+
+    private static async Task<(Guid SignalId, SignalSample[] Samples, TimeSpan Elapsed)> ReadPairAsync(
+        SampleBatchSinkMock sinkMock, Guid otherId, Guid selectedId)
+    {
+        var batches = new[] { await sinkMock.ReadSubmitWithSamplesAsync(), await sinkMock.ReadSubmitWithSamplesAsync() };
+        Assert.Single(batches, batch => batch.SignalId == otherId);
+        return Assert.Single(batches, batch => batch.SignalId == selectedId);
+    }
+
     private static void AssertSample(SignalSample sample, DateTimeOffset timestamp)
     {
         Assert.Equal(timestamp, sample.SourceTimestamp);
         Assert.Equal(12.5, sample.Value.AsDouble());
     }
 
-    private sealed class SignalCatalogStub(SignalWaveform waveform) : ISignalCatalog
+    private sealed class SignalCatalogStub(params SignalWaveform[] waveforms) : ISignalCatalog
     {
         public event Action<IWaveformChangeSet>? WaveformsChanged
         {
@@ -52,7 +86,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
 
         public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
             IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SignalWaveform>>(signalIds.Contains(waveform.SignalId) ? [waveform] : []);
+            Task.FromResult<IReadOnlyList<SignalWaveform>>(waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray());
 
         public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
