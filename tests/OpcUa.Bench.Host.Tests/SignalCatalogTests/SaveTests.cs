@@ -1,0 +1,55 @@
+using OpcUa.Bench.Host.Signals;
+using OpcUa.Bench.Host.Signals.Sources;
+using OpcUa.Bench.Host.Storage;
+
+namespace OpcUa.Bench.Host.Tests.SignalCatalogTests;
+
+/// <summary>
+/// Каталог сохраняет определения сигналов и публикует снимки изменений форм существующих сигналов.
+/// </summary>
+public class SaveTests : IDisposable
+{
+    private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("OpcUa.Bench-");
+    private readonly SqliteConfigurationStore store;
+    private readonly SignalCatalog catalog;
+
+    public SaveTests()
+    {
+        store = new SqliteConfigurationStore(Path.Combine(directory.FullName, "bench.db"));
+        store.Initialize();
+        catalog = new SignalCatalog(store);
+    }
+
+    public void Dispose() => directory.Delete(recursive: true);
+
+    [Fact]
+    public async Task SavingOneChangedSignalPublishesItsWaveform()
+    {
+        var original = Signal("Ток");
+        await store.SaveSignalAsync(original, default);
+        var changed = Signal("Ток", id: original.Id, value: 2);
+        var events = Observe(catalog);
+
+        await catalog.SaveAsync(changed, default);
+
+        var snapshot = Assert.Single(events);
+        Assert.Equal(changed.Id, Assert.Single(snapshot.SignalIds));
+        AssertWaveform(changed, Assert.Single(snapshot.GetWaveforms([changed.Id])));
+    }
+
+    private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
+        int submitMilliseconds = 50) =>
+        new(id ?? Guid.NewGuid(), SignalName.Parse(name),
+            new SignalGrid(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(10)),
+            TimeSpan.FromMilliseconds(submitMilliseconds), new ConstantSourceDefinition(value));
+
+    private static List<IWaveformChangeSet> Observe(ISignalCatalog catalog)
+    {
+        var events = new List<IWaveformChangeSet>();
+        catalog.WaveformsChanged += events.Add;
+        return events;
+    }
+
+    private static void AssertWaveform(SignalDefinition expected, SignalWaveform actual) =>
+        Assert.Equal(new SignalWaveform(expected.Id, expected.Grid, expected.Source, expected.SubmitInterval), actual);
+}

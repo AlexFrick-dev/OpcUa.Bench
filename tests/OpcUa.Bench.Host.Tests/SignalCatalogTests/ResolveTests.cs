@@ -3,9 +3,12 @@ using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
 
-namespace OpcUa.Bench.Host.Tests;
+namespace OpcUa.Bench.Host.Tests.SignalCatalogTests;
 
-public class SignalCatalogTests
+/// <summary>
+/// Каталог применяет критерии отбора к текущим определениям сигналов и возвращает снимок состава публикации.
+/// </summary>
+public class ResolveTests
 {
     private static SignalDefinition Signal(string name, Guid? id = null) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
