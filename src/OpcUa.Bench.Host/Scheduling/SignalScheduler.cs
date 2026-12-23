@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
 namespace OpcUa.Bench.Host.Scheduling;
@@ -7,6 +8,7 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
 {
     private readonly ISampleSourceFactory sources;
     private readonly PublicationClock clock;
+    private readonly ISignalCatalog? catalog;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Channel<bool> wakeup = Channel.CreateBounded<bool>(1);
     private readonly Task worker;
@@ -17,9 +19,15 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
     private bool stopped;
 
     public SignalScheduler(ISampleSourceFactory sources, PublicationClock clock)
+        : this(sources, clock, null)
+    {
+    }
+
+    public SignalScheduler(ISampleSourceFactory sources, PublicationClock clock, ISignalCatalog? catalog)
     {
         this.sources = sources;
         this.clock = clock;
+        this.catalog = catalog;
         worker = Task.Run(RunAsync);
     }
 
