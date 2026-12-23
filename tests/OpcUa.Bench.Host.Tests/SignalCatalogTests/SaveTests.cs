@@ -210,6 +210,20 @@ public class SaveTests : IDisposable
         Assert.Equal(renamed, Assert.Single(await catalog.GetAllAsync(default)));
     }
 
+    [Fact]
+    public async Task SavingUnchangedManualSignalDoesNotPublishChanges()
+    {
+        var original = Signal("Ток");
+        var manual = new SignalDefinition(original.Id, original.Name, original.Grid, original.SubmitInterval,
+            new ManualSourceDefinition(original.Grid.Period, [SignalValue.From(1d)]));
+        await store.SaveSignalAsync(manual, default);
+        var events = Observe(catalog);
+
+        await catalog.SaveAsync(manual, default);
+
+        Assert.Empty(events);
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
