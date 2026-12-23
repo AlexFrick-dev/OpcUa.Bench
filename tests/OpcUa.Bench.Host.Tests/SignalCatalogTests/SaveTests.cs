@@ -179,6 +179,23 @@ public class SaveTests : IDisposable
         Assert.Equal(new[] { first, second }, await catalog.GetAllAsync(default));
     }
 
+    [Fact]
+    public async Task ConsecutiveSavesPublishTheirOwnSnapshotsInOrder()
+    {
+        var original = Signal("Ток");
+        await store.SaveSignalAsync(original, default);
+        var first = Signal("Ток", id: original.Id, value: 2);
+        var second = Signal("Ток", id: original.Id, value: 3);
+        var events = Observe(catalog);
+
+        await catalog.SaveAsync([first], default);
+        await catalog.SaveAsync([second], default);
+
+        Assert.Collection(events,
+            change => AssertWaveform(first, Assert.Single(change.GetWaveforms([original.Id]))),
+            change => AssertWaveform(second, Assert.Single(change.GetWaveforms([original.Id]))));
+    }
+
     private static SignalDefinition Signal(string name, Guid? id = null, double value = 1,
         int submitMilliseconds = 50) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
