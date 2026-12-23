@@ -15,6 +15,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Неизвестный ID приводит к отклонению замены целиком.
 /// Повторяющийся ID приводит к отклонению замены целиком.
 /// После отключения последнего получателя новое подключение берёт актуальную форму из каталога.
+/// Отключение получателя дожидается завершения начатой передачи.
 /// </summary>
 public sealed class SetSignalsTests : SchedulerTestBase
 {
@@ -244,6 +245,35 @@ public sealed class SetSignalsTests : SchedulerTestBase
         Assert.Equal(SamplesPerWindow, batch.Samples.Length);
         for (int i = 0; i < batch.Samples.Length; i++)
             AssertSample(batch.Samples[i], start.AddMilliseconds(150 + i * 10));
+    }
+
+    [Fact]
+    public async Task DisconnectingSinkWaitsForInProgressSubmit()
+    {
+        var timeFake = new FakeTimeProvider();
+        using var allowSubmitToReturn = new ManualResetEventSlim();
+        var waveform = CreateWaveform();
+        var catalogStub = new SignalCatalogStub(waveform);
+        var sinkMock = new SampleBatchSinkMock(timeFake, allowSubmitToReturn);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+
+        await scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId], default);
+        Task removal;
+        try
+        {
+            timeFake.Advance(waveform.SubmitInterval);
+            Assert.Equal(waveform.SignalId, (await sinkMock.ReadBatchAsync()).SignalId);
+
+            removal = scheduler.SetSignalsAsync(sinkMock, [], default);
+            Assert.False(removal.IsCompleted);
+        }
+        finally
+        {
+            allowSubmitToReturn.Set();
+        }
+
+        await removal.WaitAsync(TestTimeout);
     }
 
     private static SignalWaveform CreateWaveform(int intervalMilliseconds = SubmitIntervalMs)
