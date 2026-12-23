@@ -13,6 +13,10 @@ public interface ISignalScheduler
     /// Пустой набор отключает получателя от всех сигналов.
     /// К завершению операции все начатые вызовы Submit для отключённых сигналов этого получателя завершены.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// Набор содержит повторяющийся ID или сигнал без расписания отсутствует в каталоге.
+    /// Прежние назначения сохраняются.
+    /// </exception>
     Task SetSignalsAsync(
         ISampleBatchSink sink,
         IReadOnlyList<Guid> signalIds,

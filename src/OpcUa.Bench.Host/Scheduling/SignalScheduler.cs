@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Threading.Channels;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
@@ -32,10 +33,21 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
     }
 
     public Task SetSignalsAsync(
-        ISampleBatchSink sink, IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
-        throw new NotImplementedException();
+        ISampleBatchSink sink, IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        var requested = signalIds.ToArray();
+        return ChangePublicationsAsync((receivedAt, token) => PrepareAssignmentsAsync(sink, requested, receivedAt, token),
+            cancellationToken);
+    }
 
-    public async Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken)
+    public Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken) =>
+        ChangePublicationsAsync((receivedAt, token) => new(PrepareBatch(publications, receivedAt, token)),
+            cancellationToken);
+
+    private async Task ChangePublicationsAsync(
+        Func<TimeSpan, CancellationToken, ValueTask<Dictionary<Guid, ScheduledPublication>>> prepare,
+        CancellationToken cancellationToken)
     {
         LinkedListNode<TaskCompletionSource> turn;
         TimeSpan receivedAt;
@@ -51,7 +63,27 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
         try
         {
             await turn.Value.Task.WaitAsync(cancellationToken);
-            await ApplyBatchAsync(publications, receivedAt, cancellationToken);
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                ObjectDisposedException.ThrowIf(stopped, this);
+                if (worker.IsCompleted)
+                    await worker;
+
+                var next = await prepare(receivedAt, cancellationToken);
+                if (ReferenceEquals(next, active))
+                    return;
+
+                var deadlines = new PriorityQueue<ScheduledPublication, TimeSpan>(
+                    next.Values.Select(entry => (entry, entry.Schedule.NextDeadline)));
+                cancellationToken.ThrowIfCancellationRequested();
+                active = next;
+                queue = deadlines;
+            }
+            finally
+            {
+                gate.Release();
+            }
         }
         finally
         {
@@ -68,52 +100,91 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
         }
     }
 
-    private async Task ApplyBatchAsync(IReadOnlyList<SignalPublication> publications, TimeSpan receivedAt,
-        CancellationToken cancellationToken)
+    private Dictionary<Guid, ScheduledPublication> PrepareBatch(IReadOnlyList<SignalPublication> publications,
+        TimeSpan receivedAt, CancellationToken cancellationToken)
     {
-        await gate.WaitAsync(cancellationToken);
-        try
+        if (publications.Count == 0)
+            return active;
+
+        var next = new Dictionary<Guid, ScheduledPublication>(active);
+        var signalIds = new HashSet<Guid>(publications.Count);
+        foreach (var (signal, sinks) in publications)
         {
-            ObjectDisposedException.ThrowIf(stopped, this);
-            if (worker.IsCompleted)
-                await worker;
-            if (publications.Count == 0)
-                return;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!signalIds.Add(signal.Id))
+                throw new ArgumentException($"Сигнал {signal.Id} повторяется в пакете.", nameof(publications));
 
-            var next = new Dictionary<Guid, ScheduledPublication>(active);
-            var signalIds = new HashSet<Guid>(publications.Count);
-            foreach (var (signal, sinks) in publications)
+            if (sinks.Count == 0)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!signalIds.Add(signal.Id))
-                    throw new ArgumentException($"Сигнал {signal.Id} повторяется в пакете.", nameof(publications));
-
-                if (sinks.Count == 0)
-                {
-                    next.Remove(signal.Id);
-                    continue;
-                }
-
-                var destinations = sinks.ToArray();
-                if (HasDuplicateSinks(destinations))
-                    throw new ArgumentException($"У сигнала {signal.Id} повторяется получатель.", nameof(publications));
-
-                var schedule = active.TryGetValue(signal.Id, out var current)
-                    ? current.Schedule.WithDefinition(signal, sources, receivedAt)
-                    : new SignalSchedule(signal, sources, clock, receivedAt);
-                next[signal.Id] = new ScheduledPublication(schedule, destinations);
+                next.Remove(signal.Id);
+                continue;
             }
 
-            var deadlines = new PriorityQueue<ScheduledPublication, TimeSpan>(
-                next.Values.Select(entry => (entry, entry.Schedule.NextDeadline)));
-            cancellationToken.ThrowIfCancellationRequested();
-            active = next;
-            queue = deadlines;
+            var destinations = sinks.ToArray();
+            if (HasDuplicateSinks(destinations))
+                throw new ArgumentException($"У сигнала {signal.Id} повторяется получатель.", nameof(publications));
+
+            var schedule = active.TryGetValue(signal.Id, out var current)
+                ? current.Schedule.WithDefinition(signal, sources, receivedAt)
+                : new SignalSchedule(signal, sources, clock, receivedAt);
+            next[signal.Id] = new ScheduledPublication(schedule, destinations);
         }
-        finally
+        return next;
+    }
+
+    private async ValueTask<Dictionary<Guid, ScheduledPublication>> PrepareAssignmentsAsync(
+        ISampleBatchSink sink, Guid[] signalIds, TimeSpan receivedAt, CancellationToken cancellationToken)
+    {
+        var requested = signalIds.ToHashSet();
+        if (requested.Count != signalIds.Length)
+            throw new ArgumentException("Идентификаторы сигналов в наборе должны быть уникальными.", nameof(signalIds));
+
+        var newIds = signalIds.Where(id => !active.ContainsKey(id)).ToArray();
+        var newWaveforms = await ReadNewWaveformsAsync(newIds, cancellationToken);
+        var next = new Dictionary<Guid, ScheduledPublication>(active);
+
+        foreach (var (id, publication) in active)
         {
-            gate.Release();
+            bool selected = requested.Contains(id);
+            bool assigned = publication.Sinks.Contains(sink, ReferenceEqualityComparer.Instance);
+            if (assigned == selected)
+                continue;
+
+            if (selected)
+                next[id] = publication with { Sinks = [.. publication.Sinks, sink] };
+            else if (publication.Sinks.Length == 1)
+                next.Remove(id);
+            else
+                next[id] = publication with
+                {
+                    Sinks = publication.Sinks.Where(other => !ReferenceEquals(other, sink)).ToArray()
+                };
         }
+
+        foreach (var id in newIds)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var schedule = new SignalSchedule(newWaveforms[id], sources, clock, receivedAt);
+            next.Add(id, new ScheduledPublication(schedule, [sink]));
+        }
+        return next;
+    }
+
+    private async ValueTask<IReadOnlyDictionary<Guid, SignalWaveform>> ReadNewWaveformsAsync(
+        Guid[] signalIds, CancellationToken cancellationToken)
+    {
+        if (signalIds.Length == 0)
+            return ImmutableDictionary<Guid, SignalWaveform>.Empty;
+
+        var sourceCatalog = catalog ?? throw new InvalidOperationException("Планировщику требуется каталог сигналов.");
+        var waveforms = (await sourceCatalog.GetWaveformsAsync(signalIds, cancellationToken))
+            .ToDictionary(waveform => waveform.SignalId);
+        foreach (var id in signalIds)
+        {
+            if (!waveforms.ContainsKey(id))
+                throw new ArgumentException($"Сигнал {id} отсутствует в каталоге.", nameof(signalIds));
+        }
+        return waveforms;
     }
 
     private static bool HasDuplicateSinks(ISampleBatchSink[] sinks)
