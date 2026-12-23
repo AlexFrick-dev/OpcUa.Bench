@@ -1,8 +1,8 @@
 # TODO — открытые вопросы по планировщику сигналов
 
-Связанные тесты — [расписание публикаций](SignalSchedulerTests/PublicationTimingTests.cs), [доставка получателям](SignalSchedulerTests/SinkDeliveryTests.cs), [пакетное применение изменений](SignalSchedulerTests/ApplyBatchTests.cs) и [отмена ApplyAsync](SignalSchedulerTests/ApplyCancellationTests.cs).
+Связанные тесты — [расписание публикаций](SignalSchedulerTests/PublicationTimingTests.cs), [доставка получателям](SignalSchedulerTests/SinkDeliveryTests.cs), [пакетное применение изменений](SignalSchedulerTests/ApplyBatchTests.cs) и [отмена изменений](SignalSchedulerTests/ApplyCancellationTests.cs).
 
-Согласованные решения по жизненному циклу сигналов, получателям и контракту `ApplyAsync` описаны в [спецификации пакетного изменения публикаций](../../doc/specs/scheduler/signal-changes.md). Там же собраны вопросы о первой пачке, смене формы, временных параметров и типа данных.
+[Спецификация пакетного изменения публикаций](../../doc/specs/scheduler/signal-changes.md) описывает подключение и отключение получателей, применение и отмену изменений. В ней приведены примеры первой пачки, смены формы, временных параметров и типа данных.
 
 ## Архитектура планировщика
 

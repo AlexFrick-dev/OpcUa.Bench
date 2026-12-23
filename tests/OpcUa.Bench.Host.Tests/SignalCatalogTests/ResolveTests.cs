@@ -3,9 +3,12 @@ using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
 
-namespace OpcUa.Bench.Host.Tests;
+namespace OpcUa.Bench.Host.Tests.SignalCatalogTests;
 
-public class SignalCatalogTests
+/// <summary>
+/// Каталог применяет критерии отбора к текущим определениям сигналов и возвращает снимок состава публикации.
+/// </summary>
+public class ResolveTests
 {
     private static SignalDefinition Signal(string name, Guid? id = null) =>
         new(id ?? Guid.NewGuid(), SignalName.Parse(name),
@@ -58,6 +61,9 @@ public class SignalCatalogTests
             Task.FromResult<IReadOnlyList<SignalDefinition>>(Signals);
 
         public Task SaveSignalAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task SaveSignalsAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task DeleteSignalAsync(Guid signalId, CancellationToken cancellationToken) =>

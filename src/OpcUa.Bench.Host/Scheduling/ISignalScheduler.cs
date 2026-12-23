@@ -8,6 +8,21 @@ public sealed record SignalPublication(SignalDefinition Signal, IReadOnlyList<IS
 public interface ISignalScheduler
 {
     /// <summary>
+    /// Заменяет полный набор сигналов получателя по идентификаторам.
+    /// Для сигналов без расписания планировщик загружает начальные настройки из каталога.
+    /// Пустой набор отключает получателя от всех сигналов.
+    /// К завершению операции все начатые вызовы Submit для отключённых сигналов этого получателя завершены.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// Набор содержит повторяющийся ID или сигнал без расписания отсутствует в каталоге.
+    /// Прежние назначения сохраняются.
+    /// </exception>
+    Task SetSignalsAsync(
+        ISampleBatchSink sink,
+        IReadOnlyList<Guid> signalIds,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Создаёт расписания новых сигналов, обновляет параметры и получателей действующих.
     /// При сохранении типа данных форма, шаг и период сигнала меняются с момента входа
     /// в ApplyAsync включительно. Новые сетки отсчитываются от запуска приложения.

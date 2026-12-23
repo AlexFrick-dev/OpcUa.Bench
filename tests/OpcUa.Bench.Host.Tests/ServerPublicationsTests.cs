@@ -98,6 +98,10 @@ public sealed class ServerPublicationsTests
     {
         public List<IReadOnlyList<SignalPublication>> ApplyCalls { get; } = [];
 
+        public Task SetSignalsAsync(
+            ISampleBatchSink sink, IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken)
         {
             ApplyCalls.Add(publications);

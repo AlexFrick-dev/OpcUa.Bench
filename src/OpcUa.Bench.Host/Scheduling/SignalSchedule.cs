@@ -7,7 +7,7 @@ namespace OpcUa.Bench.Host.Scheduling;
 /// <summary>Позиция одного сигнала в расписании. Используется последовательно планировщиком.</summary>
 public sealed class SignalSchedule
 {
-    private readonly SignalDefinition signal;
+    private readonly SignalWaveform signal;
     private readonly PublicationClock clock;
     // Левая граница ещё не переданной части сигнала в тиках от запуска приложения.
     private long position;
@@ -16,15 +16,26 @@ public sealed class SignalSchedule
 
     public SignalSchedule(SignalDefinition signal, ISampleSourceFactory sources,
         PublicationClock clock, TimeSpan connectedAt)
+        : this(signal.ToWaveform(), sources.Create(signal), clock, connectedAt)
+    {
+    }
+
+    internal SignalSchedule(SignalWaveform waveform, ISampleSourceFactory sources,
+        PublicationClock clock, TimeSpan connectedAt)
+        : this(waveform, sources.Create(waveform), clock, connectedAt)
+    {
+    }
+
+    private SignalSchedule(SignalWaveform signal, ISampleSource source, PublicationClock clock, TimeSpan connectedAt)
     {
         this.signal = signal;
         this.clock = clock;
         position = connectedAt.Ticks;
-        grids = [(position, signal.Grid.SampleStep.Ticks, sources.Create(signal))];
+        grids = [(position, signal.Grid.SampleStep.Ticks, source)];
         intervals = [(0, signal.SubmitInterval.Ticks)];
     }
 
-    private SignalSchedule(SignalSchedule current, SignalDefinition updated)
+    private SignalSchedule(SignalSchedule current, SignalWaveform updated)
     {
         signal = updated;
         clock = current.clock;
@@ -41,7 +52,7 @@ public sealed class SignalSchedule
             return this;
 
         // До принятия всего пакета действующее расписание остаётся прежним.
-        var next = new SignalSchedule(this, updated);
+        var next = new SignalSchedule(this, updated.ToWaveform());
         if (changeSamples)
             next.grids = grids.Add((receivedAt.Ticks, updated.Grid.SampleStep.Ticks, sources.Create(updated)));
 
@@ -151,7 +162,7 @@ public sealed class SignalSchedule
         if (count == 0)
             return 0;
 
-        destination.Submit(signal.Id, buffer[..count]);
+        destination.Submit(signal.SignalId, buffer[..count]);
         position = resumeAt;
         while (grids.Count > 1 && grids[1].From <= position)
             grids = grids.RemoveAt(0);

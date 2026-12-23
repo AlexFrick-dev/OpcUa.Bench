@@ -2,18 +2,22 @@ namespace OpcUa.Bench.Host.Signals.Sources;
 
 public sealed class SampleSourceFactory : ISampleSourceFactory
 {
-    public ISampleSource Create(SignalDefinition signal) => signal.Source switch
+    public ISampleSource Create(SignalDefinition signal) => Create(signal.Source, signal.Grid);
+
+    public ISampleSource Create(SignalWaveform waveform) => Create(waveform.Source, waveform.Grid);
+
+    private static ISampleSource Create(SignalSourceDefinition source, SignalGrid grid) => source switch
     {
         ManualSourceDefinition { Points.Length: 1 } manual => new Constant(manual.Points[0]),
-        ManualSourceDefinition manual when manual.PointStep == signal.Grid.SampleStep => new Direct(manual),
+        ManualSourceDefinition manual when manual.PointStep == grid.SampleStep => new Direct(manual),
         ManualSourceDefinition { Interpolation: InterpolationMode.Previous } manual =>
-            new Previous(manual, signal.Grid),
+            new Previous(manual, grid),
         ManualSourceDefinition { Interpolation: InterpolationMode.Linear } manual =>
-            new Linear(manual, signal.Grid),
+            new Linear(manual, grid),
         ConstantSourceDefinition constant => new Constant(SignalValue.From(constant.Value)),
-        SineSourceDefinition sine => new Sine(sine, signal.Grid.SampleCount),
-        SawSourceDefinition saw => new Saw(saw, signal.Grid.SampleCount),
-        _ => throw new NotSupportedException($"Неизвестный источник {signal.Source.GetType().Name}.")
+        SineSourceDefinition sine => new Sine(sine, grid.SampleCount),
+        SawSourceDefinition saw => new Saw(saw, grid.SampleCount),
+        _ => throw new NotSupportedException($"Неизвестный источник {source.GetType().Name}.")
     };
 
     private sealed class Direct(ManualSourceDefinition source) : ISampleSource

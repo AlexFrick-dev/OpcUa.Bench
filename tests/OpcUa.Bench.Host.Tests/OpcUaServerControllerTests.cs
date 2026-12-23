@@ -163,6 +163,10 @@ public sealed class OpcUaServerControllerTests : IAsyncLifetime
         public Task Drain { get; set; } = Task.CompletedTask;
         public bool FailApply { get; set; }
 
+        public Task SetSignalsAsync(
+            ISampleBatchSink sink, IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken)
         {
             var publication = Assert.Single(publications);

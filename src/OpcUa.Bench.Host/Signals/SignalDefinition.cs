@@ -11,6 +11,8 @@ public sealed record SignalDefinition
     public SignalSourceDefinition Source { get; }
     public SignalDataType DataType => Source.DataType;
 
+    internal SignalWaveform ToWaveform() => new(Id, Grid, Source, SubmitInterval);
+
     public SignalDefinition(Guid id, SignalName name, SignalGrid grid, TimeSpan submitInterval,
         SignalSourceDefinition source)
     {

@@ -21,11 +21,11 @@
 
 В имени переменной сохраняй суффикс роли. Название зависимости можно сократить, если оно остаётся понятным.
 
-Примеры из [ServerPublicationsTests](OpcUa.Bench.Host.Tests/ServerPublicationsTests.cs)
+Примеры из [SinkDeliveryTests](OpcUa.Bench.Host.Tests/SignalSchedulerTests/SinkDeliveryTests.cs)
 
 | Интерфейс | Класс | Переменная |
 |---|---|---|
-| `ISignalScheduler` | `SignalSchedulerMock` | `schedulerMock` |
-| `ISampleBatchSink` | `SampleBatchSinkStub` | `sinkStub` |
+| `ISampleSourceFactory` | `SampleSourceFactorySpy` | `factorySpy` |
+| `ISampleBatchSink` | `SampleBatchSinkMock` | `firstSinkMock` |
 
-Если двойник записывает вызовы, укажи имя метода в названии коллекции. Например, `schedulerMock.ApplyCalls` хранит аргументы вызовов `ApplyAsync`.
+Если двойник записывает вызовы, укажи имя метода в названии коллекции. Например, `factorySpy.CreateCalls` хранит записи о вызовах `Create`.

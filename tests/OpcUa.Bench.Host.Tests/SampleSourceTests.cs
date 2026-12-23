@@ -5,6 +5,7 @@ using OpcUa.Bench.Host.Signals.Sources;
 
 namespace OpcUa.Bench.Host.Tests;
 
+/// <summary>Фабрика создаёт источники отсчётов по типу источника, его параметрам и сетке сигнала.</summary>
 public class SampleSourceTests
 {
     private static ISampleSource Create(SignalSourceDefinition definition)
@@ -63,6 +64,22 @@ public class SampleSourceTests
         double[] expected = [3, 5, 3, 1, 3, 5, 3, 1, 3];
         for (int i = 0; i < expected.Length; i++)
             Assert.Equal(expected[i], source.GetValue(i).AsDouble(), 12);
+    }
+
+    [Fact]
+    public void CreateFromWaveformUsesSourceParametersAndGrid()
+    {
+        var grid = new SignalGrid(TimeSpan.FromMilliseconds(12), TimeSpan.FromMilliseconds(2));
+        var waveform = new SignalWaveform(Guid.NewGuid(), grid, new SineSourceDefinition(2, 3),
+            TimeSpan.FromMilliseconds(50));
+        ISampleSourceFactory factory = new SampleSourceFactory();
+
+        var source = factory.Create(waveform);
+
+        Assert.Equal(3d, source.GetValue(0).AsDouble(), 12);
+        Assert.Equal(3 + Math.Sqrt(3), source.GetValue(1).AsDouble(), 12);
+        Assert.Equal(3 - Math.Sqrt(3), source.GetValue(4).AsDouble(), 12);
+        Assert.Equal(3d, source.GetValue(6).AsDouble(), 12);
     }
 
     [Theory]
