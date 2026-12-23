@@ -9,6 +9,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// При назначении сигнала по ID планировщик публикует первую пачку по настройкам из каталога.
 /// Первое назначение нескольких ID включает отдельную публикацию каждого сигнала.
 /// При подключении второго получателя общий сигнал сохраняет расписание и приходит обоим с одинаковыми отсчётами.
+/// Отключение второго получателя сохраняет публикации первого и прекращает передачи второму.
 /// </summary>
 public sealed class SetSignalsTests : SchedulerTestBase
 {
@@ -84,6 +85,40 @@ public sealed class SetSignalsTests : SchedulerTestBase
         Assert.Equal(first.Elapsed, second.Elapsed);
         Assert.Equal(first.Samples, second.Samples);
         AssertWindowSamples(start, first.Samples, windowIndex: 1);
+    }
+
+    [Fact]
+    public async Task DisconnectingSecondSinkPreservesFirstSinkPublications()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var a = CreateWaveform();
+        var b = CreateWaveform();
+        var c = CreateWaveform();
+        var probe = CreateWaveform(110);
+        var catalogStub = new SignalCatalogStub(a, b, c, probe);
+        var firstSinkMock = new SampleBatchSinkMock(timeFake);
+        var secondSinkMock = new SampleBatchSinkMock(timeFake);
+        var probeSinkMock = new SampleBatchSinkMock(timeFake);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+
+        await scheduler.SetSignalsAsync(firstSinkMock, [a.SignalId, b.SignalId], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [b.SignalId, c.SignalId], default);
+        await scheduler.SetSignalsAsync(probeSinkMock, [probe.SignalId], default);
+        timeFake.Advance(b.SubmitInterval);
+        await ReadPairAsync(firstSinkMock, a.SignalId, b.SignalId);
+        await ReadPairAsync(secondSinkMock, c.SignalId, b.SignalId);
+
+        await scheduler.SetSignalsAsync(secondSinkMock, [], default);
+        timeFake.Advance(b.SubmitInterval);
+
+        var shared = await ReadPairAsync(firstSinkMock, a.SignalId, b.SignalId);
+        Assert.Equal(b.SubmitInterval * 2, shared.Elapsed);
+        AssertWindowSamples(start, shared.Samples, windowIndex: 1);
+        timeFake.Advance(TimeSpan.FromMilliseconds(10));
+        Assert.Equal(probe.SignalId, (await probeSinkMock.ReadBatchAsync()).SignalId);
+        Assert.Equal(2, secondSinkMock.BatchCount);
     }
 
     private static SignalWaveform CreateWaveform(int intervalMilliseconds = SubmitIntervalMs)
