@@ -66,13 +66,15 @@ public sealed class TimingChangeTests : SchedulerTestBase
     [Fact]
     public async Task SubmitIntervalChangeFinishesCurrentWindowBeforeSwitchingGrids()
     {
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
         var controlSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(159));
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal), ToWaveform(controlSignal));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake), catalogStub);
         var controlSinkMock = new SampleBatchSinkMock(timeFake);
-        await scheduler.ApplyAsync([new SignalPublication(controlSignal, [controlSinkMock])], default);
+        await scheduler.SetSignalsAsync(controlSinkMock, [controlSignal.Id], default);
         await PublishFirstWindowAsync(scheduler);
 
-        await ChangeTimingAsync(scheduler, atMs: 75, intervalMs: 80);
+        var updatedWaveform = ToWaveform(signal) with { SubmitInterval = TimeSpan.FromMilliseconds(80) };
+        await ChangeTimingAsync(catalogStub, atMs: 75, updatedWaveform);
         await AssertBatchAsync(100, (50, 5), (60, 6), (70, 7), (80, 8), (90, 9));
 
         // Контрольный сигнал подтверждает, что прежний срок 150 мс уже прошёл.
