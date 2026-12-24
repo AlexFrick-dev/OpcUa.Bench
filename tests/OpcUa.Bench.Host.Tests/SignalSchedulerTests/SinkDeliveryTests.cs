@@ -65,38 +65,37 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
     {
         var timeFake = new FakeTimeProvider();
         var factorySpy = new SampleSourceFactorySpy();
-        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(timeFake));
+        var catalog = await CreateCatalogAsync(signal);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(timeFake), catalog);
         var firstSinkMock = new SampleBatchSinkMock(timeFake);
         var secondSinkMock = new SampleBatchSinkMock(timeFake);
-        var bothSinks = new SignalPublication(signal, [firstSinkMock, secondSinkMock]);
-
-        await scheduler.ApplyAsync([bothSinks], default);
-        var firstCall = Assert.Single(factorySpy.CreateCalls);
-        Assert.Equal(signal.Id, firstCall.SignalId);
-        var originalSourceSpy = Assert.IsType<SampleSourceSpy>(firstCall.SourceSpy);
+        await scheduler.SetSignalsAsync(firstSinkMock, [signal.Id], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [signal.Id], default);
+        var originalSourceSpy = Assert.IsType<SampleSourceSpy>(Assert.Single(factorySpy.CreateCalls).SourceSpy);
 
         timeFake.Advance(signal.SubmitInterval);
         await firstSinkMock.ReadBatchAsync();
         await secondSinkMock.ReadBatchAsync();
         Assert.Equal(new long[] { 0, 1, 2, 3, 4 }, originalSourceSpy.GetValueCalls);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [secondSinkMock])], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [], default);
         timeFake.Advance(signal.SubmitInterval);
         await secondSinkMock.ReadBatchAsync();
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
         Assert.Single(factorySpy.CreateCalls);
         Assert.Equal(new long[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }, originalSourceSpy.GetValueCalls);
+        await scheduler.SetSignalsAsync(secondSinkMock, [], default);
 
-        await scheduler.ApplyAsync([bothSinks], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [signal.Id], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [signal.Id], default);
         Assert.Equal(2, factorySpy.CreateCalls.Count);
-        var secondCall = factorySpy.CreateCalls[1];
-        Assert.Equal(signal.Id, secondCall.SignalId);
-        var newSourceSpy = Assert.IsType<SampleSourceSpy>(secondCall.SourceSpy);
+        var newSourceSpy = Assert.IsType<SampleSourceSpy>(factorySpy.CreateCalls[1].SourceSpy);
         Assert.NotSame(originalSourceSpy, newSourceSpy);
 
         timeFake.Advance(signal.SubmitInterval);
         await firstSinkMock.ReadBatchAsync();
         await secondSinkMock.ReadBatchAsync();
+        Assert.Equal(2, firstSinkMock.BatchCount);
+        Assert.Equal(3, secondSinkMock.BatchCount);
         Assert.Equal(new long[] { 10, 11, 12, 13, 14 }, newSourceSpy.GetValueCalls);
         Assert.Equal(10, originalSourceSpy.GetValueCalls.Count);
         Assert.Equal(2, factorySpy.CreateCalls.Count);
