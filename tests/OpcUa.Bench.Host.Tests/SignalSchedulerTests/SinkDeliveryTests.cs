@@ -302,13 +302,11 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var secondSignal = CreateSecondSignal(signal.SubmitInterval, new SawSourceDefinition(Amplitude: 5, Offset: 15));
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
+        var catalog = await CreateCatalogAsync(signal, secondSignal);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time), catalog);
         var sinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, [sinkMock]),
-            new SignalPublication(secondSignal, [sinkMock])
-        ], default);
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id, secondSignal.Id], default);
         time.Advance(signal.SubmitInterval);
 
         var submitCalls = new[]
@@ -316,10 +314,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
             await sinkMock.ReadSubmitWithSamplesAsync(),
             await sinkMock.ReadSubmitWithSamplesAsync()
         };
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, []),
-            new SignalPublication(secondSignal, [])
-        ], default);
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
 
         Assert.Equal(2, sinkMock.BatchCount);
         Assert.All(submitCalls, call => Assert.Equal(signal.SubmitInterval, call.Elapsed));
