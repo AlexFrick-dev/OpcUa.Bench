@@ -6,12 +6,10 @@ using OpcUa.Bench.Host.Signals.Sources;
 namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
 /// <summary>
-/// При изменении шага планировщик сохраняет отсчёты до входа в ApplyAsync.
-/// С момента вызова действует новая сетка с началом в момент запуска приложения.
-/// При смене периода фаза по обе стороны границы отсчитывается от запуска приложения.
-/// После смены интервала передачи текущее окно завершается в прежний срок.
-/// Следующее окно заканчивается на первой отметке новой сетки строго после этого срока.
-/// При нескольких изменениях за окно действует только последний принятый интервал.
+/// Проверяет применение изменений временных параметров активного сигнала.
+///
+/// При изменении шага или периода планировщик сохраняет уже собранные отсчёты и продолжает работу по новой сетке, отсчитываемой от запуска приложения.
+/// Изменение интервала передачи завершает текущее окно в прежний срок, а последующие сроки определяются новым интервалом. Если до конца окна интервал меняется несколько раз, используется последнее изменение.
 /// </summary>
 public sealed class TimingChangeTests : SchedulerTestBase
 {
@@ -25,8 +23,9 @@ public sealed class TimingChangeTests : SchedulerTestBase
         sinkMock = new SampleBatchSinkMock(timeFake);
     }
 
+    // Проверяет, что новый шаг сетки начинает действовать при обработке изменения формы.
     [Fact]
-    public async Task SampleStepChangeSwitchesGridsAtApplyTime()
+    public async Task SampleStepChangeSwitchesGridsWhenWaveformChanges()
     {
         var catalogStub = new SignalCatalogStub(ToWaveform(signal));
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake), catalogStub);
@@ -43,6 +42,7 @@ public sealed class TimingChangeTests : SchedulerTestBase
         Assert.Equal(3, sinkMock.BatchCount);
     }
 
+    // Проверяет, что новая фаза сетки периода отсчитывается от запуска приложения с обеих сторон границы.
     [Fact]
     public async Task PeriodChangeUsesApplicationStartForBothPhases()
     {
@@ -63,6 +63,7 @@ public sealed class TimingChangeTests : SchedulerTestBase
         Assert.Equal(5, sinkMock.BatchCount);
     }
 
+    // Проверяет, что смена интервала не сдвигает срок завершения уже открытого окна.
     [Fact]
     public async Task SubmitIntervalChangeFinishesCurrentWindowBeforeSwitchingGrids()
     {
@@ -87,14 +88,18 @@ public sealed class TimingChangeTests : SchedulerTestBase
         Assert.Equal(4, sinkMock.BatchCount);
     }
 
+    // Проверяет, что при нескольких изменениях интервала в окне действует последнее.
     [Fact]
     public async Task LastSubmitIntervalChangeInWindowDeterminesNextDeadlines()
     {
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake), catalogStub);
         await PublishFirstWindowAsync(scheduler);
 
-        await ChangeTimingAsync(scheduler, atMs: 65, intervalMs: 80);
-        await ChangeTimingAsync(scheduler, atMs: 85, intervalMs: 60);
+        await ChangeTimingAsync(catalogStub, atMs: 65,
+            ToWaveform(signal) with { SubmitInterval = TimeSpan.FromMilliseconds(80) });
+        await ChangeTimingAsync(catalogStub, atMs: 85,
+            ToWaveform(signal) with { SubmitInterval = TimeSpan.FromMilliseconds(60) });
 
         await AssertBatchAsync(100, (50, 5), (60, 6), (70, 7), (80, 8), (90, 9));
         await AssertBatchAsync(120, (100, 0), (110, 1));
@@ -109,27 +114,12 @@ public sealed class TimingChangeTests : SchedulerTestBase
         await AssertBatchAsync(50, (0, 0), (10, 1), (20, 2), (30, 3), (40, 4));
     }
 
-    private async Task ChangeTimingAsync(ISignalScheduler scheduler, int atMs, SignalGrid? grid = null,
-        int? intervalMs = null)
-    {
-        var interval = intervalMs.HasValue ? TimeSpan.FromMilliseconds(intervalMs.Value) : signal.SubmitInterval;
-        var updated = new SignalDefinition(signal.Id, signal.Name, grid ?? signal.Grid, interval, signal.Source);
-        timeFake.SetUtcNow(start.AddMilliseconds(atMs));
-        await scheduler.ApplyAsync([new SignalPublication(updated, [sinkMock])], default);
-        Assert.Equal(1, sinkMock.BatchCount);
-    }
-
     private async Task ChangeTimingAsync(SignalCatalogStub catalogStub, int atMs, SignalWaveform waveform)
     {
         timeFake.SetUtcNow(start.AddMilliseconds(atMs));
         catalogStub.RaiseWaveformsChanged(new WaveformChangeSetStub(waveform));
-        await AssertBatchCountAsync(1);
-    }
-
-    private async Task AssertBatchCountAsync(int expected)
-    {
         await Task.Yield();
-        Assert.Equal(expected, sinkMock.BatchCount);
+        Assert.Equal(1, sinkMock.BatchCount);
     }
 
     private static SignalWaveform ToWaveform(SignalDefinition definition) =>
