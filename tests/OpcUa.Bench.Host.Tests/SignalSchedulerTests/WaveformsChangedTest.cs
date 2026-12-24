@@ -194,6 +194,51 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
         Assert.Equal(1, sinkMock.BatchCount);
     }
 
+    /// <summary>Ошибка подготовки одной формы не применяет частично остальные изменения пакета.</summary>
+    [Fact]
+    public async Task WaveformsChangedPreparationFailurePreservesAllActiveSchedules()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var firstActive = signal;
+        var secondActive = CreateSecondSignal(signal.SubmitInterval);
+        var sourceFactory = new FailingWaveformSourceFactory(secondActive.Id);
+        var catalogStub = new SignalCatalogStub(ToWaveform(firstActive), ToWaveform(secondActive));
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        await using var scheduler = new SignalScheduler(sourceFactory, new PublicationClock(timeFake), catalogStub);
+
+        await scheduler.SetSignalsAsync(sinkMock, [firstActive.Id, secondActive.Id], default);
+        timeFake.SetUtcNow(start.AddMilliseconds(50));
+        var firstBatches = new[]
+        {
+            await sinkMock.ReadSubmitWithSamplesAsync(),
+            await sinkMock.ReadSubmitWithSamplesAsync()
+        }.ToDictionary(batch => batch.SignalId);
+        AssertWindowSamples(start, firstBatches[firstActive.Id].Samples, windowIndex: 0);
+        AssertWindowSamples(start, firstBatches[secondActive.Id].Samples, windowIndex: 0);
+
+        var changeSet = new WaveformChangeSetSpy(
+            WithOffset(ToWaveform(firstActive), 15),
+            WithOffset(ToWaveform(secondActive), 25));
+        timeFake.SetUtcNow(start.AddMilliseconds(60));
+        catalogStub.RaiseWaveformsChanged(changeSet);
+
+        await sourceFactory.FailureAttempted.WaitAsync(TestTimeout);
+
+        timeFake.SetUtcNow(start.AddMilliseconds(100));
+        var nextBatches = new[]
+        {
+            await sinkMock.ReadSubmitWithSamplesAsync(),
+            await sinkMock.ReadSubmitWithSamplesAsync()
+        }.ToDictionary(batch => batch.SignalId);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(100), nextBatches[firstActive.Id].Elapsed);
+        Assert.Equal(TimeSpan.FromMilliseconds(100), nextBatches[secondActive.Id].Elapsed);
+        AssertSamples(nextBatches[firstActive.Id].Samples, start, [5, 6, 7, 8, 9]);
+        AssertSamples(nextBatches[secondActive.Id].Samples, start, [5, 6, 7, 8, 9]);
+        Assert.Equal(1, changeSet.GetWaveformsCallCount);
+    }
+
     private static SignalWaveform ToWaveform(SignalDefinition definition) =>
         new(definition.Id, definition.Grid, definition.Source, definition.SubmitInterval);
 
@@ -254,6 +299,29 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
             var requestedIds = signalIds.ToArray();
             firstGetWaveformsCall.TrySetResult(requestedIds);
             return waveforms.Where(waveform => requestedIds.Contains(waveform.SignalId)).ToArray();
+        }
+    }
+
+    private sealed class FailingWaveformSourceFactory(Guid failingSignalId) : ISampleSourceFactory
+    {
+        private readonly SampleSourceFactory inner = new();
+        private readonly TaskCompletionSource failureAttempted =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task FailureAttempted => failureAttempted.Task;
+
+        public ISampleSource Create(SignalDefinition definition) => inner.Create(definition);
+
+        public ISampleSource Create(SignalWaveform waveform)
+        {
+            if (waveform.SignalId == failingSignalId &&
+                waveform.Source is SawSourceDefinition { Offset: 25 })
+            {
+                failureAttempted.TrySetResult();
+                throw new InvalidOperationException("Не удалось подготовить форму сигнала.");
+            }
+
+            return inner.Create(waveform);
         }
     }
 }
