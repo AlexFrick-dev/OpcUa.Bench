@@ -10,6 +10,8 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 ///
 /// При событии планировщик выбирает активные сигналы, запрашивает их формы одним пакетом и применяет изменения к публикации.
 /// Если в событии нет активных сигналов, планировщик пропускает его.
+/// Изменение, пришедшее во время начального чтения формы, планировщик применяет после подключения, не теряя событие.
+/// Повторное применение допускается, если начальное чтение уже вернуло новую форму.
 /// </summary>
 public sealed class WaveformsChangedTest : SchedulerTestBase
 {
@@ -87,6 +89,48 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
         Assert.Equal(TimeSpan.FromMilliseconds(100), nextBatch.Elapsed);
         AssertSamples(nextBatch.Samples, start, [5, 6, 7, 8, 9]);
         Assert.Equal(0, changeSet.GetWaveformsCallCount);
+    }
+
+    /// <summary>Изменение, пришедшее во время начального чтения формы, применяется после подключения.</summary>
+    [Fact]
+    public async Task WaveformChangeDuringInitialReadIsAppliedAfterConnection()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal)) { BlockWaveformsRead = true };
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+        var changeSet = new WaveformChangeSetSpy(WithOffset(ToWaveform(signal), 15));
+
+        var connection = scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        try
+        {
+            var requestedIds = await catalogStub.FirstGetWaveformsCall.WaitAsync(TestTimeout);
+            Assert.Equal(new[] { signal.Id }, requestedIds);
+
+            timeFake.Advance(TimeSpan.FromMilliseconds(20));
+            catalogStub.RaiseWaveformsChanged(changeSet);
+        }
+        finally
+        {
+            catalogStub.ReleaseWaveformsRead();
+        }
+
+        await connection.WaitAsync(TestTimeout);
+        await changeSet.FirstGetWaveformsCall.WaitAsync(TestTimeout);
+
+        timeFake.Advance(TimeSpan.FromMilliseconds(30));
+        var batch = await sinkMock.ReadSubmitWithSamplesAsync();
+
+        Assert.Equal(signal.Id, batch.SignalId);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), batch.Elapsed);
+        Assert.Equal(
+            Enumerable.Range(0, SamplesPerWindow).Select(index => start.AddMilliseconds(index * 10)),
+            batch.Samples.Select(sample => sample.SourceTimestamp));
+        Assert.Equal(new[] { 5d, 6d, 17d, 18d, 19d },
+            batch.Samples.Select(sample => sample.Value.AsDouble()));
+        Assert.Equal(1, changeSet.GetWaveformsCallCount);
     }
 
     /// <summary>Пакеты, полученные во время Submit, сохраняют время получения и применяются по порядку.</summary>
@@ -257,12 +301,28 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
 
     private sealed class SignalCatalogStub(params SignalWaveform[] waveforms) : ISignalCatalog
     {
+        private readonly TaskCompletionSource<Guid[]> firstGetWaveformsCall =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource allowWaveformsReadToReturn =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public event Action<IWaveformChangeSet>? WaveformsChanged;
 
-        public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
-            IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SignalWaveform>>(
-                waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray());
+        public bool BlockWaveformsRead { get; set; }
+
+        public Task<Guid[]> FirstGetWaveformsCall => firstGetWaveformsCall.Task;
+
+        public void ReleaseWaveformsRead() => allowWaveformsReadToReturn.TrySetResult();
+
+        public async Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
+            IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken)
+        {
+            firstGetWaveformsCall.TrySetResult(signalIds.ToArray());
+            if (BlockWaveformsRead)
+                await allowWaveformsReadToReturn.Task.WaitAsync(cancellationToken);
+
+            return waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray();
+        }
 
         public void RaiseWaveformsChanged(IWaveformChangeSet changeSet) => WaveformsChanged?.Invoke(changeSet);
 
