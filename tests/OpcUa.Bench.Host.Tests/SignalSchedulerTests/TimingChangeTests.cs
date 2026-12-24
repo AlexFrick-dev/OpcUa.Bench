@@ -28,11 +28,15 @@ public sealed class TimingChangeTests : SchedulerTestBase
     [Fact]
     public async Task SampleStepChangeSwitchesGridsAtApplyTime()
     {
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake), catalogStub);
         await PublishFirstWindowAsync(scheduler);
 
-        var grid = new SignalGrid(signal.Grid.Period, TimeSpan.FromMilliseconds(20));
-        await ChangeTimingAsync(scheduler, atMs: 75, grid);
+        var updatedWaveform = ToWaveform(signal) with
+        {
+            Grid = new SignalGrid(signal.Grid.Period, TimeSpan.FromMilliseconds(20))
+        };
+        await ChangeTimingAsync(catalogStub, atMs: 75, updatedWaveform);
 
         await AssertBatchAsync(100, (50, 5), (60, 6), (70, 7), (80, 8));
         await AssertBatchAsync(150, (100, 0), (120, 2), (140, 4));
@@ -95,7 +99,7 @@ public sealed class TimingChangeTests : SchedulerTestBase
 
     private async Task PublishFirstWindowAsync(ISignalScheduler scheduler)
     {
-        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
         await AssertBatchAsync(50, (0, 0), (10, 1), (20, 2), (30, 3), (40, 4));
     }
 
@@ -109,6 +113,22 @@ public sealed class TimingChangeTests : SchedulerTestBase
         Assert.Equal(1, sinkMock.BatchCount);
     }
 
+    private async Task ChangeTimingAsync(SignalCatalogStub catalogStub, int atMs, SignalWaveform waveform)
+    {
+        timeFake.SetUtcNow(start.AddMilliseconds(atMs));
+        catalogStub.RaiseWaveformsChanged(new WaveformChangeSetStub(waveform));
+        await AssertBatchCountAsync(1);
+    }
+
+    private async Task AssertBatchCountAsync(int expected)
+    {
+        await Task.Yield();
+        Assert.Equal(expected, sinkMock.BatchCount);
+    }
+
+    private static SignalWaveform ToWaveform(SignalDefinition definition) =>
+        new(definition.Id, definition.Grid, definition.Source, definition.SubmitInterval);
+
     private async Task AssertBatchAsync(int atMs, params (int TimestampMs, double Value)[] expected)
     {
         timeFake.SetUtcNow(start.AddMilliseconds(atMs));
@@ -121,5 +141,37 @@ public sealed class TimingChangeTests : SchedulerTestBase
             Assert.Equal(start.AddMilliseconds(expected[i].TimestampMs), sample.SourceTimestamp);
             Assert.Equal(expected[i].Value, sample.Value.AsDouble(), 8);
         });
+    }
+
+    private sealed class SignalCatalogStub(params SignalWaveform[] waveforms) : ISignalCatalog
+    {
+        private Action<IWaveformChangeSet>? waveformsChanged;
+
+        public event Action<IWaveformChangeSet>? WaveformsChanged
+        {
+            add => waveformsChanged += value;
+            remove => waveformsChanged -= value;
+        }
+
+        public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
+            IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<SignalWaveform>>(
+                waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray());
+
+        public void RaiseWaveformsChanged(IWaveformChangeSet changeSet) => waveformsChanged?.Invoke(changeSet);
+
+        public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SignalDefinition>> ResolveAsync(SignalSelection selection, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task SaveAsync(SignalDefinition signal, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task SaveAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task DeleteAsync(Guid signalId, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class WaveformChangeSetStub(SignalWaveform waveform) : IWaveformChangeSet
+    {
+        public IReadOnlyList<Guid> SignalIds { get; } = [waveform.SignalId];
+
+        public IReadOnlyList<SignalWaveform> GetWaveforms(IReadOnlyList<Guid> signalIds) =>
+            signalIds.Contains(waveform.SignalId) ? [waveform] : [];
     }
 }
