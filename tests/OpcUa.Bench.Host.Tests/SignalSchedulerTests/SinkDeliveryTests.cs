@@ -264,17 +264,15 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
     public async Task SinkRemovedFromAllSignalsCanBeCollectedWhileSchedulerIsRunning()
     {
         var timeFake = new FakeTimeProvider();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
         var secondSignal = CreateSecondSignal(signal.SubmitInterval);
+        var catalog = await CreateCatalogAsync(signal, secondSignal);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake), catalog);
 
         // Тесту после подписки нужна только слабая ссылка на получателя.
         async Task<WeakReference<SampleBatchSinkMock>> SubscribeAsync()
         {
             var sinkMock = new SampleBatchSinkMock(timeFake);
-            await scheduler.ApplyAsync([
-                new SignalPublication(signal, [sinkMock]),
-                new SignalPublication(secondSignal, [sinkMock])
-            ], default);
+            await scheduler.SetSignalsAsync(sinkMock, [signal.Id, secondSignal.Id], default);
             timeFake.Advance(signal.SubmitInterval);
             var first = await sinkMock.ReadBatchAsync();
             var second = await sinkMock.ReadBatchAsync();
@@ -283,10 +281,13 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
         }
 
         var sinkReference = await SubscribeAsync();
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, []),
-            new SignalPublication(secondSignal, [])
-        ], default);
+        await DisconnectAsync();
+
+        async Task DisconnectAsync()
+        {
+            if (sinkReference.TryGetTarget(out var sink))
+                await scheduler.SetSignalsAsync(sink, [], default);
+        }
 
         // Дадим завершиться продолжениям, из которых тест мог возобновиться синхронно.
         await Task.Yield();
