@@ -89,6 +89,111 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
         Assert.Equal(0, changeSet.GetWaveformsCallCount);
     }
 
+    /// <summary>Пакеты, полученные во время Submit, сохраняют время получения и применяются по порядку.</summary>
+    [Fact]
+    public async Task QueuedWaveformChangesUseReceiveTimeAndPreserveOrder()
+    {
+        using var allowSubmitToReturn = new ManualResetEventSlim();
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var blockingSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(60));
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal), ToWaveform(blockingSignal));
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        var blockingSinkMock = new SampleBatchSinkMock(timeFake, allowSubmitToReturn);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+        var firstChangeSet = new WaveformChangeSetSpy(WithOffset(ToWaveform(signal), 15));
+        var secondChangeSet = new WaveformChangeSetSpy(WithOffset(ToWaveform(signal), 25));
+
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        await scheduler.SetSignalsAsync(blockingSinkMock, [blockingSignal.Id], default);
+
+        timeFake.SetUtcNow(start.AddMilliseconds(50));
+        var firstBatch = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, firstBatch.SignalId);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), firstBatch.Elapsed);
+
+        try
+        {
+            timeFake.SetUtcNow(start.AddMilliseconds(60));
+            var blockingBatch = await blockingSinkMock.ReadSubmitWithSamplesAsync();
+            Assert.Equal(blockingSignal.Id, blockingBatch.SignalId);
+
+            timeFake.SetUtcNow(start.AddMilliseconds(65));
+            catalogStub.RaiseWaveformsChanged(firstChangeSet);
+
+            timeFake.SetUtcNow(start.AddMilliseconds(85));
+            catalogStub.RaiseWaveformsChanged(secondChangeSet);
+
+            timeFake.SetUtcNow(start.AddMilliseconds(110));
+        }
+        finally
+        {
+            allowSubmitToReturn.Set();
+        }
+
+        await Task.WhenAll(firstChangeSet.FirstGetWaveformsCall, secondChangeSet.FirstGetWaveformsCall)
+            .WaitAsync(TestTimeout);
+        Assert.Equal(new[] { signal.Id }, await firstChangeSet.FirstGetWaveformsCall);
+        Assert.Equal(new[] { signal.Id }, await secondChangeSet.FirstGetWaveformsCall);
+
+        var changedBatch = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, changedBatch.SignalId);
+        Assert.Equal(TimeSpan.FromMilliseconds(110), changedBatch.Elapsed);
+        AssertSamples(changedBatch.Samples, start, [5, 6, 17, 18, 29]);
+    }
+
+    /// <summary>Событие, поставленное в очередь до снятия связи, запрашивает форму активного сигнала.</summary>
+    [Fact]
+    public async Task QueuedWaveformChangeBeforeSignalRemovalRequestsItsWaveform()
+    {
+        using var allowSubmitToReturn = new ManualResetEventSlim();
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var blockingSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(60));
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal), ToWaveform(blockingSignal));
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        var blockingSinkMock = new SampleBatchSinkMock(timeFake, allowSubmitToReturn);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+        var changeSet = new WaveformChangeSetSpy(WithOffset(ToWaveform(signal), 15));
+
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        await scheduler.SetSignalsAsync(blockingSinkMock, [blockingSignal.Id], default);
+
+        timeFake.SetUtcNow(start.AddMilliseconds(50));
+        var firstBatch = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, firstBatch.SignalId);
+
+        Task removeSignal;
+        try
+        {
+            timeFake.SetUtcNow(start.AddMilliseconds(60));
+            var blockingBatch = await blockingSinkMock.ReadSubmitWithSamplesAsync();
+            Assert.Equal(blockingSignal.Id, blockingBatch.SignalId);
+
+            timeFake.SetUtcNow(start.AddMilliseconds(65));
+            catalogStub.RaiseWaveformsChanged(changeSet);
+
+            timeFake.SetUtcNow(start.AddMilliseconds(85));
+            removeSignal = scheduler.SetSignalsAsync(sinkMock, [], default);
+            Assert.False(removeSignal.IsCompleted);
+
+            timeFake.SetUtcNow(start.AddMilliseconds(110));
+        }
+        finally
+        {
+            allowSubmitToReturn.Set();
+        }
+
+        await removeSignal.WaitAsync(TestTimeout);
+        var requestedIds = await changeSet.FirstGetWaveformsCall.WaitAsync(TestTimeout);
+
+        Assert.Equal(new[] { signal.Id }, requestedIds);
+        Assert.Equal(1, changeSet.GetWaveformsCallCount);
+        Assert.Equal(1, sinkMock.BatchCount);
+    }
+
     private static SignalWaveform ToWaveform(SignalDefinition definition) =>
         new(definition.Id, definition.Grid, definition.Source, definition.SubmitInterval);
 
