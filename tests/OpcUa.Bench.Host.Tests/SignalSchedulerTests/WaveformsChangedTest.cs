@@ -13,6 +13,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Изменение, пришедшее во время начального чтения формы, планировщик применяет после подключения, не теряя событие.
 /// Повторное применение допускается, если начальное чтение уже вернуло новую форму.
 /// При освобождении планировщик снимает подписку на событие каталога.
+/// После обработки события планировщик освобождает снимок изменений.
 /// </summary>
 public sealed class WaveformsChangedTest : SchedulerTestBase
 {
@@ -155,6 +156,34 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
         }
 
         Assert.Equal(0, catalogStub.WaveformsChangedSubscriberCount);
+    }
+
+    /// <summary>После передачи новой формы планировщик больше не удерживает снимок события.</summary>
+    [Fact]
+    public async Task ProcessedWaveformChangeSetCanBeCollected()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        timeFake.Advance(signal.SubmitInterval);
+        var firstBatch = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, firstBatch.SignalId);
+
+        timeFake.Advance(TimeSpan.FromMilliseconds(10));
+        var changeSetReference = RaiseWaveformsChanged(catalogStub, WithOffset(ToWaveform(signal), 15));
+        timeFake.Advance(TimeSpan.FromMilliseconds(40));
+
+        var changedBatch = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, changedBatch.SignalId);
+        AssertSamples(changedBatch.Samples, start, [5, 16, 17, 18, 19]);
+
+        CollectGarbage();
+        Assert.False(changeSetReference.TryGetTarget(out _));
     }
 
     /// <summary>Пакеты, полученные во время Submit, сохраняют время получения и применяются по порядку.</summary>
@@ -312,6 +341,23 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
 
     private static SignalWaveform WithOffset(SignalWaveform waveform, double offset) =>
         waveform with { Source = new SawSourceDefinition(Amplitude: 5, Offset: offset) };
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference<IWaveformChangeSet> RaiseWaveformsChanged(
+        SignalCatalogStub catalogStub, SignalWaveform waveform)
+    {
+        var changeSet = new WaveformChangeSetSpy(waveform);
+        var reference = new WeakReference<IWaveformChangeSet>(changeSet);
+        catalogStub.RaiseWaveformsChanged(changeSet);
+        return reference;
+    }
+
+    private static void CollectGarbage()
+    {
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+    }
 
     private static void AssertSamples(SignalSample[] samples, DateTimeOffset start, double[] expectedValues)
     {
