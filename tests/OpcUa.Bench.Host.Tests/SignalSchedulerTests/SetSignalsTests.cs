@@ -303,8 +303,8 @@ public sealed class SetSignalsTests : SchedulerTestBase
 
         public event Action<IWaveformChangeSet>? WaveformsChanged
         {
-            add => throw new NotSupportedException();
-            remove => throw new NotSupportedException();
+            add { }
+            remove { }
         }
 
         public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
