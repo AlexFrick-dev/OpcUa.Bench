@@ -143,26 +143,29 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
+        var catalog = await CreateCatalogAsync(signal);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time), catalog);
         var firstSinkMock = new SampleBatchSinkMock(time);
         var middleSinkMock = new SampleBatchSinkMock(time);
         var thirdSinkMock = new SampleBatchSinkMock(time);
         var allSinkMocks = new[] { firstSinkMock, middleSinkMock, thirdSinkMock };
         var remainingSinkMocks = new[] { firstSinkMock, thirdSinkMock };
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, allSinkMocks)], default);
+        foreach (var sinkMock in allSinkMocks)
+            await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
         time.Advance(signal.SubmitInterval);
         foreach (var sinkMock in allSinkMocks)
             Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
 
         time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(signal, remainingSinkMocks)], default);
+        await scheduler.SetSignalsAsync(middleSinkMock, [], default);
         Assert.All(allSinkMocks, sinkMock => Assert.Equal(1, sinkMock.BatchCount));
 
         time.Advance(halfWindow);
         await AssertSecondWindowPublishedAsync(start, remainingSinkMocks);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        foreach (var sinkMock in remainingSinkMocks)
+            await scheduler.SetSignalsAsync(sinkMock, [], default);
         Assert.All(remainingSinkMocks, sinkMock => Assert.Equal(2, sinkMock.BatchCount));
         Assert.Equal(1, middleSinkMock.BatchCount);
     }
