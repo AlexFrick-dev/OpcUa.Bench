@@ -177,19 +177,18 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
         var halfWindow = signal.SubmitInterval / 2;
         var controlSignal = CreateSecondSignal(signal.SubmitInterval * 2 + halfWindow);
         var factorySpy = new SampleSourceFactorySpy();
-        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
+        var catalog = await CreateCatalogAsync(signal, controlSignal);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time), catalog);
         var sinkMock = new SampleBatchSinkMock(time);
         var controlSinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, [sinkMock]),
-            new SignalPublication(controlSignal, [controlSinkMock])
-        ], default);
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        await scheduler.SetSignalsAsync(controlSinkMock, [controlSignal.Id], default);
         time.Advance(signal.SubmitInterval);
         Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
 
         time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
         Assert.Equal(1, sinkMock.BatchCount);
 
         // К моменту контрольной публикации в 125 мс планировщик уже прошёл отметку 100 мс.
