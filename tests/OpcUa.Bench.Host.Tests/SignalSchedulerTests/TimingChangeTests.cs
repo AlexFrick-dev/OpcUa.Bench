@@ -46,11 +46,15 @@ public sealed class TimingChangeTests : SchedulerTestBase
     [Fact]
     public async Task PeriodChangeUsesApplicationStartForBothPhases()
     {
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake), catalogStub);
         await PublishFirstWindowAsync(scheduler);
 
-        var grid = new SignalGrid(TimeSpan.FromMilliseconds(200), signal.Grid.SampleStep);
-        await ChangeTimingAsync(scheduler, atMs: 75, grid);
+        var updatedWaveform = ToWaveform(signal) with
+        {
+            Grid = new SignalGrid(TimeSpan.FromMilliseconds(200), signal.Grid.SampleStep)
+        };
+        await ChangeTimingAsync(catalogStub, atMs: 75, updatedWaveform);
 
         await AssertBatchAsync(100, (50, 5), (60, 6), (70, 7), (80, 4), (90, 4.5));
         await AssertBatchAsync(150, (100, 5), (110, 5.5), (120, 6), (130, 6.5), (140, 7));
