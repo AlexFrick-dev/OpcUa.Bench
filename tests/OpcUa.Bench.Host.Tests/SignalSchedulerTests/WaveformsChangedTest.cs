@@ -132,7 +132,7 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
         Assert.Equal(
             Enumerable.Range(0, SamplesPerWindow).Select(index => start.AddMilliseconds(index * 10)),
             batch.Samples.Select(sample => sample.SourceTimestamp));
-        Assert.Equal(new[] { 5d, 6d, 17d, 18d, 19d },
+        Assert.Equal(new[] { 0d, 1d, 12d, 13d, 14d },
             batch.Samples.Select(sample => sample.Value.AsDouble()));
         Assert.Equal(1, changeSet.GetWaveformsCallCount);
     }

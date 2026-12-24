@@ -45,6 +45,13 @@ public sealed class SignalSchedule
     }
 
     internal SignalSchedule WithDefinition(SignalDefinition updated, ISampleSourceFactory sources, TimeSpan receivedAt)
+        => WithWaveform(updated.ToWaveform(), receivedAt, () => sources.Create(updated));
+
+    internal SignalSchedule WithWaveform(SignalWaveform updated, ISampleSourceFactory sources, TimeSpan receivedAt)
+        => WithWaveform(updated, receivedAt, () => sources.Create(updated));
+
+    private SignalSchedule WithWaveform(
+        SignalWaveform updated, TimeSpan receivedAt, Func<ISampleSource> createSource)
     {
         bool changeSamples = updated.Source != signal.Source || updated.Grid != signal.Grid;
         bool changeInterval = updated.SubmitInterval != signal.SubmitInterval;
@@ -52,9 +59,9 @@ public sealed class SignalSchedule
             return this;
 
         // До принятия всего пакета действующее расписание остаётся прежним.
-        var next = new SignalSchedule(this, updated.ToWaveform());
+        var next = new SignalSchedule(this, updated);
         if (changeSamples)
-            next.grids = grids.Add((receivedAt.Ticks, updated.Grid.SampleStep.Ticks, sources.Create(updated)));
+            next.grids = grids.Add((receivedAt.Ticks, updated.Grid.SampleStep.Ticks, createSource()));
 
         if (changeInterval)
         {
