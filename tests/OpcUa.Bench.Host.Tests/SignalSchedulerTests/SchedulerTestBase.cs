@@ -67,11 +67,10 @@ public abstract class SchedulerTestBase
 
         public ISampleSource Create(SignalWaveform waveform)
         {
-            if (onCreateWaveform is null)
-                throw new NotSupportedException();
-
-            onCreateWaveform(waveform);
-            return factory.Create(waveform);
+            onCreateWaveform?.Invoke(waveform);
+            var sourceSpy = new SampleSourceSpy(factory.Create(waveform));
+            CreateCalls.Add((waveform.SignalId, sourceSpy));
+            return sourceSpy;
         }
 
         public IEnumerable<long> GetValueCallsFor(Guid signalId) =>

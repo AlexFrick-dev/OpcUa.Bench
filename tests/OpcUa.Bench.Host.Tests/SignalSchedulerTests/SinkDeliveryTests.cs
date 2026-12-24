@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
+using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
+using OpcUa.Bench.Host.Storage;
 
 namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
@@ -15,24 +17,39 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// планировщик вызывает Submit отдельно по каждому сигналу.
 /// После отключения от всех сигналов планировщик не удерживает получателя в памяти.
 /// </summary>
-public sealed class SinkDeliveryTests : SchedulerTestBase
+public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
 {
+    private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("OpcUa.Bench-");
+
+    public void Dispose() => directory.Delete(recursive: true);
+
+    private async Task<SignalCatalog> CreateCatalogAsync(params SignalDefinition[] definitions)
+    {
+        var store = new SqliteConfigurationStore(Path.Combine(directory.FullName, Guid.NewGuid() + ".db"));
+        store.Initialize();
+        await store.SaveSignalsAsync(definitions, default);
+        return new SignalCatalog(store);
+    }
+
     [Fact]
     public async Task SignalBatchIsComputedOnceAndDeliveredToBothSinks()
     {
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var factorySpy = new SampleSourceFactorySpy();
-        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
+        var catalog = await CreateCatalogAsync(signal);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time), catalog);
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [firstSinkMock, secondSinkMock])], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [signal.Id], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [signal.Id], default);
         time.Advance(signal.SubmitInterval);
 
         var first = await firstSinkMock.ReadSubmitWithSamplesAsync();
         var second = await secondSinkMock.ReadSubmitWithSamplesAsync();
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [], default);
 
         Assert.Equal(1, firstSinkMock.BatchCount);
         Assert.Equal(1, secondSinkMock.BatchCount);
