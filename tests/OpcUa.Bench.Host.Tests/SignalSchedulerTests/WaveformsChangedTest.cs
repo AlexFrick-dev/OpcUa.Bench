@@ -12,6 +12,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Если в событии нет активных сигналов, планировщик пропускает его.
 /// Изменение, пришедшее во время начального чтения формы, планировщик применяет после подключения, не теряя событие.
 /// Повторное применение допускается, если начальное чтение уже вернуло новую форму.
+/// При освобождении планировщик снимает подписку на событие каталога.
 /// </summary>
 public sealed class WaveformsChangedTest : SchedulerTestBase
 {
@@ -118,7 +119,8 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
         }
 
         await connection.WaitAsync(TestTimeout);
-        await changeSet.FirstGetWaveformsCall.WaitAsync(TestTimeout);
+        var changedIds = await changeSet.FirstGetWaveformsCall.WaitAsync(TestTimeout);
+        Assert.Equal(new[] { signal.Id }, changedIds);
 
         timeFake.Advance(TimeSpan.FromMilliseconds(30));
         var batch = await sinkMock.ReadSubmitWithSamplesAsync();
@@ -131,6 +133,28 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
         Assert.Equal(new[] { 5d, 6d, 17d, 18d, 19d },
             batch.Samples.Select(sample => sample.Value.AsDouble()));
         Assert.Equal(1, changeSet.GetWaveformsCallCount);
+    }
+
+    /// <summary>При освобождении планировщик снимает подписку на изменение форм каталога.</summary>
+    [Fact]
+    public async Task DisposeAsyncUnsubscribesFromWaveformsChanged()
+    {
+        var timeFake = new FakeTimeProvider();
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake), catalogStub);
+
+        try
+        {
+            await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+            Assert.Equal(1, catalogStub.WaveformsChangedSubscriberCount);
+        }
+        finally
+        {
+            await scheduler.DisposeAsync();
+        }
+
+        Assert.Equal(0, catalogStub.WaveformsChangedSubscriberCount);
     }
 
     /// <summary>Пакеты, полученные во время Submit, сохраняют время получения и применяются по порядку.</summary>
@@ -305,10 +329,17 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource allowWaveformsReadToReturn =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Action<IWaveformChangeSet>? waveformsChanged;
 
-        public event Action<IWaveformChangeSet>? WaveformsChanged;
+        public event Action<IWaveformChangeSet>? WaveformsChanged
+        {
+            add => waveformsChanged += value;
+            remove => waveformsChanged -= value;
+        }
 
         public bool BlockWaveformsRead { get; set; }
+
+        public int WaveformsChangedSubscriberCount => waveformsChanged?.GetInvocationList().Length ?? 0;
 
         public Task<Guid[]> FirstGetWaveformsCall => firstGetWaveformsCall.Task;
 
@@ -324,7 +355,7 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
             return waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray();
         }
 
-        public void RaiseWaveformsChanged(IWaveformChangeSet changeSet) => WaveformsChanged?.Invoke(changeSet);
+        public void RaiseWaveformsChanged(IWaveformChangeSet changeSet) => waveformsChanged?.Invoke(changeSet);
 
         public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
