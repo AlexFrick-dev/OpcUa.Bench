@@ -9,6 +9,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Проверяет реакцию планировщика на событие WaveformsChanged каталога.
 ///
 /// При событии планировщик выбирает активные сигналы, запрашивает их формы одним пакетом и применяет изменения к публикации.
+/// Если в событии нет активных сигналов, планировщик пропускает его.
 /// </summary>
 public sealed class WaveformsChangedTest : SchedulerTestBase
 {
@@ -56,6 +57,36 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
         AssertSamples(changedBatches[firstActive.Id].Samples, start, [5, 16, 17, 18, 19]);
         AssertSamples(changedBatches[secondActive.Id].Samples, start, [5, 26, 27, 28, 29]);
         Assert.Equal(1, changeSet.GetWaveformsCallCount);
+    }
+
+    /// <summary>Событие только с неактивным сигналом не запрашивает формы и не меняет активную публикацию.</summary>
+    [Fact]
+    public async Task WaveformsChangedWithoutActiveSignalsIsIgnored()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var inactive = CreateSecondSignal(signal.SubmitInterval);
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal), ToWaveform(inactive));
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        timeFake.Advance(signal.SubmitInterval);
+        var firstBatch = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, firstBatch.SignalId);
+
+        var changeSet = new WaveformChangeSetSpy(WithOffset(ToWaveform(inactive), 35));
+        timeFake.Advance(TimeSpan.FromMilliseconds(10));
+        catalogStub.RaiseWaveformsChanged(changeSet);
+
+        timeFake.Advance(TimeSpan.FromMilliseconds(40));
+        var nextBatch = await sinkMock.ReadSubmitWithSamplesAsync();
+
+        Assert.Equal(signal.Id, nextBatch.SignalId);
+        Assert.Equal(TimeSpan.FromMilliseconds(100), nextBatch.Elapsed);
+        AssertSamples(nextBatch.Samples, start, [5, 6, 7, 8, 9]);
+        Assert.Equal(0, changeSet.GetWaveformsCallCount);
     }
 
     private static SignalWaveform ToWaveform(SignalDefinition definition) =>
