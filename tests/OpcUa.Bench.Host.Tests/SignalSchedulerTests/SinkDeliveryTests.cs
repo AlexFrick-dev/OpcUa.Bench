@@ -232,18 +232,20 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
     {
         var time = new FakeTimeProvider();
         var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
+        var catalog = await CreateCatalogAsync(signal);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time), catalog);
         var remainingSinkMock = new SampleBatchSinkMock(time);
         var removedSinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [remainingSinkMock, removedSinkMock])], default);
+        await scheduler.SetSignalsAsync(remainingSinkMock, [signal.Id], default);
+        await scheduler.SetSignalsAsync(removedSinkMock, [signal.Id], default);
         time.Advance(signal.SubmitInterval);
         var firstBatch = (signal.Id, SamplesPerWindow, signal.SubmitInterval);
         Assert.Equal(firstBatch, await remainingSinkMock.ReadSubmitAsync());
         Assert.Equal(firstBatch, await removedSinkMock.ReadSubmitAsync());
 
         time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [remainingSinkMock])], default);
+        await scheduler.SetSignalsAsync(removedSinkMock, [], default);
 
         time.Advance(halfWindow);
         Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval * 2),
@@ -253,7 +255,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
         Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval * 3),
             await remainingSinkMock.ReadSubmitAsync());
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(remainingSinkMock, [], default);
         Assert.Equal(3, remainingSinkMock.BatchCount);
         Assert.Equal(1, removedSinkMock.BatchCount);
     }
