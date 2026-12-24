@@ -204,10 +204,11 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
     {
         var time = new FakeTimeProvider();
         using var allowSubmitToReturn = new ManualResetEventSlim();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
+        var catalog = await CreateCatalogAsync(signal);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time), catalog);
         var sinkMock = new SampleBatchSinkMock(time, allowSubmitToReturn);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
 
         Task removal;
         try
@@ -215,7 +216,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
             time.Advance(signal.SubmitInterval);
             Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
 
-            removal = scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+            removal = scheduler.SetSignalsAsync(sinkMock, [], default);
             Assert.False(removal.IsCompleted);
         }
         finally
