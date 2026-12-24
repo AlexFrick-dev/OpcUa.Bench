@@ -8,6 +8,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// <summary>
 /// Проверяет реакцию планировщика на событие WaveformsChanged каталога.
 ///
+/// Обработчик возвращает управление каталогу без ожидания создания источников.
 /// При событии планировщик выбирает активные сигналы, запрашивает их формы одним пакетом и применяет изменения к публикации.
 /// Если в событии нет активных сигналов, планировщик пропускает его.
 /// Изменение, пришедшее во время начального чтения формы, планировщик применяет после подключения, не теряя событие.
@@ -289,6 +290,52 @@ public sealed class WaveformsChangedTest : SchedulerTestBase
         Assert.Equal(new[] { signal.Id }, requestedIds);
         Assert.Equal(1, changeSet.GetWaveformsCallCount);
         Assert.Equal(1, sinkMock.BatchCount);
+    }
+
+    /// <summary>Каталог завершает вызов события, пока фабрика ещё создаёт источник для новой формы.</summary>
+    [Fact]
+    public async Task WaveformsChangedReturnsWithoutWaitingForSourceCreation()
+    {
+        var timeFake = new FakeTimeProvider();
+        var start = timeFake.GetUtcNow();
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        var sinkMock = new SampleBatchSinkMock(timeFake);
+        var updated = WithOffset(ToWaveform(signal), 15);
+        var createStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var allowCreateToReturn = new ManualResetEventSlim();
+        var factorySpy = new SampleSourceFactorySpy(onCreateWaveform: waveform =>
+        {
+            if (waveform != updated)
+                return;
+
+            createStarted.TrySetResult();
+            allowCreateToReturn.Wait();
+        });
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(timeFake), catalogStub);
+
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        timeFake.Advance(signal.SubmitInterval);
+        var firstBatch = await sinkMock.ReadSubmitWithSamplesAsync();
+        AssertWindowSamples(start, firstBatch.Samples, windowIndex: 0);
+
+        timeFake.Advance(TimeSpan.FromMilliseconds(10));
+        var changeSetSpy = new WaveformChangeSetSpy(updated);
+        var raise = Task.Run(() => catalogStub.RaiseWaveformsChanged(changeSetSpy));
+        try
+        {
+            await createStarted.Task.WaitAsync(TestTimeout);
+            await Task.WhenAny(raise, Task.Delay(TestTimeout));
+            Assert.True(raise.IsCompleted, "Обработчик WaveformsChanged ожидает завершения Create.");
+        }
+        finally
+        {
+            allowCreateToReturn.Set();
+            await raise.WaitAsync(TestTimeout);
+        }
+
+        timeFake.Advance(TimeSpan.FromMilliseconds(40));
+        var changedBatch = await sinkMock.ReadSubmitWithSamplesAsync();
+        AssertSamples(changedBatch.Samples, start, [5, 16, 17, 18, 19]);
     }
 
     /// <summary>Ошибка подготовки одной формы не применяет частично остальные изменения пакета.</summary>

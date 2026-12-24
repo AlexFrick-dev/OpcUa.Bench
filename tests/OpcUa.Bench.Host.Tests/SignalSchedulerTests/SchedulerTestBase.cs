@@ -43,7 +43,8 @@ public abstract class SchedulerTestBase
         }
     }
 
-    private protected sealed class SampleSourceFactorySpy(Guid? failOnCreateFor = null, Action<SignalDefinition>? onCreate = null)
+    private protected sealed class SampleSourceFactorySpy(Guid? failOnCreateFor = null,
+        Action<SignalDefinition>? onCreate = null, Action<SignalWaveform>? onCreateWaveform = null)
         : ISampleSourceFactory
     {
         private readonly SampleSourceFactory factory = new();
@@ -64,7 +65,14 @@ public abstract class SchedulerTestBase
             return sourceSpy;
         }
 
-        public ISampleSource Create(SignalWaveform waveform) => throw new NotSupportedException();
+        public ISampleSource Create(SignalWaveform waveform)
+        {
+            if (onCreateWaveform is null)
+                throw new NotSupportedException();
+
+            onCreateWaveform(waveform);
+            return factory.Create(waveform);
+        }
 
         public IEnumerable<long> GetValueCallsFor(Guid signalId) =>
             CreateCalls.Where(call => call.SignalId == signalId)
