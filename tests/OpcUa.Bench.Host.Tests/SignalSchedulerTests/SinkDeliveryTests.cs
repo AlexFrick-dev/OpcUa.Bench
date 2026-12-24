@@ -107,23 +107,25 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
+        var catalog = await CreateCatalogAsync(signal);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time), catalog);
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [firstSinkMock])], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [signal.Id], default);
         time.Advance(signal.SubmitInterval);
         Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await firstSinkMock.ReadSubmitAsync());
 
         time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [firstSinkMock, secondSinkMock])], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [signal.Id], default);
         Assert.Equal(1, firstSinkMock.BatchCount);
         Assert.Equal(0, secondSinkMock.BatchCount);
 
         time.Advance(halfWindow);
         var first = await firstSinkMock.ReadSubmitWithSamplesAsync();
         var second = await secondSinkMock.ReadSubmitWithSamplesAsync();
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [], default);
 
         Assert.Equal(2, firstSinkMock.BatchCount);
         Assert.Equal(1, secondSinkMock.BatchCount);
