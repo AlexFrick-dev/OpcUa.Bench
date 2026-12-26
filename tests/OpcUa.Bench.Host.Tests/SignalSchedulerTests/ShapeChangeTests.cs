@@ -98,29 +98,39 @@ public sealed class ShapeChangeTests : SchedulerTestBase
         await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 17, 18, 29]);
     }
 
+    /// <summary>Один ожидающий снимок применяет форму обоих сигналов с общей границы.</summary>
     [Fact]
-    public async Task QueuedBatchUsesApplyTimeForBothSignals()
+    public async Task QueuedChangeSetUsesReceiveTimeForBothSignals()
     {
         using var allowSubmit = new ManualResetEventSlim();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
         var secondSignal = CreateSecondSignal(signal.SubmitInterval);
         var secondSinkMock = new SampleBatchSinkMock(timeFake);
-        await scheduler.ApplyAsync([new SignalPublication(secondSignal, [secondSinkMock])], default);
-        await PublishFirstWindowAsync(scheduler);
+        var blockingSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(60));
+        var catalogStub = new SignalCatalogStub(
+            ToWaveform(signal), ToWaveform(secondSignal), ToWaveform(blockingSignal));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+        await scheduler.SetSignalsAsync(secondSinkMock, [secondSignal.Id], default);
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        SetTime(50);
         Assert.Equal((secondSignal.Id, SamplesPerWindow, signal.SubmitInterval),
             await secondSinkMock.ReadSubmitAsync());
+        var first = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, first.SignalId);
+        Assert.Equal(signal.SubmitInterval, first.Elapsed);
+        AssertWindowSamples(start, first.Samples, windowIndex: 0);
 
-        Task change;
+        var blockingSinkMock = new SampleBatchSinkMock(timeFake, allowSubmit);
         try
         {
-            await BlockSchedulerAt60MsAsync(scheduler, allowSubmit);
+            await scheduler.SetSignalsAsync(blockingSinkMock, [blockingSignal.Id], default);
+            SetTime(60);
+            Assert.Equal(blockingSignal.Id, (await blockingSinkMock.ReadSubmitAsync()).SignalId);
 
             SetTime(75);
-            change = scheduler.ApplyAsync([
-                new SignalPublication(WithOffset(signal, 15), [sinkMock]),
-                new SignalPublication(WithOffset(secondSignal, 25), [secondSinkMock])
-            ], default);
-            Assert.False(change.IsCompleted);
+            catalogStub.RaiseWaveformsChanged(new WaveformChangeSetStub(
+                WithOffset(ToWaveform(signal), 15),
+                WithOffset(ToWaveform(secondSignal), 25)));
             SetTime(85);
         }
         finally
@@ -128,7 +138,6 @@ public sealed class ShapeChangeTests : SchedulerTestBase
             allowSubmit.Set();
         }
 
-        await change.WaitAsync(TestTimeout);
         SetTime(100);
         await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 7, 18, 19]);
         await AssertSecondBatchAsync(secondSinkMock, secondSignal.Id, 100, [5, 6, 7, 28, 29]);
