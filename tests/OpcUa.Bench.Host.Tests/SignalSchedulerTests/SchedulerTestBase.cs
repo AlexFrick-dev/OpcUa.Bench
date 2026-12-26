@@ -20,7 +20,7 @@ public abstract class SchedulerTestBase
     private protected SignalDefinition CreateSecondSignal(TimeSpan submitInterval, SignalSourceDefinition? source = null) =>
         new(Guid.NewGuid(), SignalName.Parse("Напряжение"), signal.Grid, submitInterval, source ?? signal.Source);
 
-    private protected static SignalWaveform ToWaveform(SignalDefinition signal) =>
+    private protected static SignalWaveform CreateWaveformFromDefinition(SignalDefinition signal) =>
         new(signal.Id, signal.Grid, signal.Source, signal.SubmitInterval);
 
     private protected async Task AssertSecondWindowPublishedAsync(DateTimeOffset start, IEnumerable<SampleBatchSinkMock> sinkMocks)
@@ -46,7 +46,7 @@ public abstract class SchedulerTestBase
         }
     }
 
-    private protected sealed class SignalCatalogStub(params SignalWaveform[] waveforms) : ISignalCatalog
+    private protected sealed class SignalCatalogSchedulerStub(params SignalWaveform[] waveforms) : ISignalCatalog
     {
         public IReadOnlyList<SignalWaveform> Waveforms { get; set; } = waveforms;
 

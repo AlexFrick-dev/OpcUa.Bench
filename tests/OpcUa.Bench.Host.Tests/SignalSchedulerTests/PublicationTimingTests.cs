@@ -6,16 +6,11 @@ using OpcUa.Bench.Host.Signals.Sources;
 namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
 /// <summary>
-/// Планировщик публикует каждый сигнал по его расписанию. При шаге отсчётов 10 мс
-/// первый сигнал передаётся по 5 отсчётов каждые 50 мс, второй — по 10 каждые 100 мс.
-/// В 100 и 200 мс планировщик передаёт оба сигнала.
-/// Если одинаковые сигналы подключены в 15 и 35 мс от запуска приложения, в 100 мс
-/// планировщик передаёт для обоих одинаковые метки и значения за полное окно [50, 100) мс.
-/// Если новый сигнал подключён в 75 мс, в первую пачку в 100 мс входят только отсчёты за 80 и 90 мс.
-/// При повторном подключении с тем же Id и новым типом данных планировщик пропускает
-/// отсчёты за время отключения и продолжает публикацию по общей сетке времени.
-/// При опоздании планировщик объединяет в одну пачку отсчёты только из завершённых окон.
-/// Например, при первом пробуждении через 130 мс он передаёт 10 отсчётов первого сигнала за один вызов.
+/// Проверяет сроки, фазу и состав пачек при публикации сигналов с разными интервалами передачи.
+///
+/// Планировщик использует общую сетку времени приложения, передаёт только отсчёты за время подключения
+/// получателя и пропускает отсчёты за периоды без получателей. При смене типа данных создаётся новый сигнал
+/// с другим идентификатором, а публикации остаются на общей временной сетке.
 /// </summary>
 public sealed class PublicationTimingTests : SchedulerTestBase
 {
@@ -24,8 +19,8 @@ public sealed class PublicationTimingTests : SchedulerTestBase
     public async Task SignalIsPublishedRepeatedly()
     {
         var time = new FakeTimeProvider();
-        var waveform = ToWaveform(signal);
-        var catalogStub = new SignalCatalogStub(waveform);
+        var waveform = CreateWaveformFromDefinition(signal);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time), catalogStub);
         var sinkMock = new SampleBatchSinkMock(time);
 
@@ -46,10 +41,10 @@ public sealed class PublicationTimingTests : SchedulerTestBase
     public async Task SignalsWithDifferentSubmitIntervalsArePublishedOnTheirOwnSchedules()
     {
         var time = new FakeTimeProvider();
-        var waveform = ToWaveform(signal);
+        var waveform = CreateWaveformFromDefinition(signal);
         var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
-        var secondWaveform = ToWaveform(secondSignal);
-        var catalogStub = new SignalCatalogStub(waveform, secondWaveform);
+        var secondWaveform = CreateWaveformFromDefinition(secondSignal);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform, secondWaveform);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time),
             catalogStub);
         var firstSinkMock = new SampleBatchSinkMock(time);
@@ -80,10 +75,10 @@ public sealed class PublicationTimingTests : SchedulerTestBase
     {
         var timeFake = new FakeTimeProvider();
         var start = timeFake.GetUtcNow();
-        var waveform = ToWaveform(signal);
+        var waveform = CreateWaveformFromDefinition(signal);
         var secondSignal = CreateSecondSignal(signal.SubmitInterval);
-        var secondWaveform = ToWaveform(secondSignal);
-        var catalogStub = new SignalCatalogStub(waveform, secondWaveform);
+        var secondWaveform = CreateWaveformFromDefinition(secondSignal);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform, secondWaveform);
         var clock = new PublicationClock(timeFake);
         var firstSinkMock = new SampleBatchSinkMock(timeFake);
         var secondSinkMock = new SampleBatchSinkMock(timeFake);
@@ -117,8 +112,8 @@ public sealed class PublicationTimingTests : SchedulerTestBase
     {
         var timeFake = new FakeTimeProvider();
         var start = timeFake.GetUtcNow();
-        var waveform = ToWaveform(signal);
-        var catalogStub = new SignalCatalogStub(waveform);
+        var waveform = CreateWaveformFromDefinition(signal);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
             catalogStub);
         var sinkMock = new SampleBatchSinkMock(timeFake);
@@ -150,10 +145,10 @@ public sealed class PublicationTimingTests : SchedulerTestBase
             new ManualSourceDefinition(signal.Grid.Period, [SignalValue.From(42)]));
         var doubleSignal = signal;
         var controlSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(125));
-        var intWaveform = ToWaveform(intSignal);
-        var doubleWaveform = ToWaveform(doubleSignal);
-        var controlWaveform = ToWaveform(controlSignal);
-        var catalogStub = new SignalCatalogStub(intWaveform, doubleWaveform, controlWaveform);
+        var intWaveform = CreateWaveformFromDefinition(intSignal);
+        var doubleWaveform = CreateWaveformFromDefinition(doubleSignal);
+        var controlWaveform = CreateWaveformFromDefinition(controlSignal);
+        var catalogStub = new SignalCatalogSchedulerStub(intWaveform, doubleWaveform, controlWaveform);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
             catalogStub);
         var sinkMock = new SampleBatchSinkMock(timeFake);
@@ -207,6 +202,7 @@ public sealed class PublicationTimingTests : SchedulerTestBase
         Assert.Equal(3, sinkMock.BatchCount);
     }
 
+    // Проверяет, что первое пробуждение передаёт только отсчёты из завершённых окон.
     [Theory]
     [InlineData(50, 1)]
     [InlineData(99, 1)]
@@ -217,15 +213,18 @@ public sealed class PublicationTimingTests : SchedulerTestBase
     public async Task FirstWakeupPublishesOnlyCompletedWindowsInOneBatch(int elapsedMs, int completedWindows)
     {
         var time = new FakeTimeProvider();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
+        var waveform = CreateWaveformFromDefinition(signal);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time),
+            catalogStub);
         var sinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId], default);
 
         time.Advance(TimeSpan.FromMilliseconds(elapsedMs));
-        Assert.Equal((signal.Id, completedWindows * SamplesPerWindow), await sinkMock.ReadBatchAsync());
+        Assert.Equal((waveform.SignalId, completedWindows * SamplesPerWindow), await sinkMock.ReadBatchAsync());
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
         Assert.Equal(1, sinkMock.BatchCount);
     }
 }
