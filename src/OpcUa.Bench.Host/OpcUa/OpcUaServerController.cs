@@ -169,7 +169,7 @@ public sealed class OpcUaServerController
             return publications.SetSignalsAsync(sink, signals, cancellationToken);
 
         if (scheduler is not null)
-            return Task.CompletedTask;
+            return scheduler.SetSignalsAsync(sink, signals.Select(signal => signal.Id).ToArray(), cancellationToken);
 
         throw new InvalidOperationException("Не задан способ управления публикациями сервера.");
     }
