@@ -74,22 +74,26 @@ public sealed class PublicationTimingTests : SchedulerTestBase
         Assert.Equal(2, secondSinkMock.BatchCount);
     }
 
+    // Проверяет общую сетку времени для сигналов, подключённых в разные моменты.
     [Fact]
     public async Task SignalsAddedAtDifferentTimesShareApplicationTimeline()
     {
         var timeFake = new FakeTimeProvider();
         var start = timeFake.GetUtcNow();
+        var waveform = ToWaveform(signal);
+        var secondSignal = CreateSecondSignal(signal.SubmitInterval);
+        var secondWaveform = ToWaveform(secondSignal);
+        var catalogStub = new SignalCatalogStub(waveform, secondWaveform);
         var clock = new PublicationClock(timeFake);
         var firstSinkMock = new SampleBatchSinkMock(timeFake);
         var secondSinkMock = new SampleBatchSinkMock(timeFake);
-        var secondSignal = CreateSecondSignal(signal.SubmitInterval);
 
         timeFake.SetUtcNow(start.AddMilliseconds(7));
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), clock);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), clock, catalogStub);
         timeFake.SetUtcNow(start.AddMilliseconds(15));
-        await scheduler.ApplyAsync([new SignalPublication(signal, [firstSinkMock])], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [waveform.SignalId], default);
         timeFake.SetUtcNow(start.AddMilliseconds(35));
-        await scheduler.ApplyAsync([new SignalPublication(secondSignal, [secondSinkMock])], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [secondWaveform.SignalId], default);
 
         // Дожидаемся обеих первых передач, не проверяя состав неполных пачек.
         timeFake.SetUtcNow(start.AddMilliseconds(50));
@@ -99,8 +103,8 @@ public sealed class PublicationTimingTests : SchedulerTestBase
         timeFake.SetUtcNow(start.AddMilliseconds(100));
         var firstBatch = await firstSinkMock.ReadSubmitWithSamplesAsync();
         var secondBatch = await secondSinkMock.ReadSubmitWithSamplesAsync();
-        Assert.Equal(signal.Id, firstBatch.SignalId);
-        Assert.Equal(secondSignal.Id, secondBatch.SignalId);
+        Assert.Equal(waveform.SignalId, firstBatch.SignalId);
+        Assert.Equal(secondWaveform.SignalId, secondBatch.SignalId);
         Assert.Equal(TimeSpan.FromMilliseconds(100), firstBatch.Elapsed);
         Assert.Equal(TimeSpan.FromMilliseconds(100), secondBatch.Elapsed);
         AssertWindowSamples(start, firstBatch.Samples, windowIndex: 1);
