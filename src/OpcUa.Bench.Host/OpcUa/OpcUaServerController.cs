@@ -13,8 +13,7 @@ public sealed class OpcUaServerController
     private readonly Guid serverId;
     private readonly ISignalCatalog catalog;
     private readonly IOpcUaServerFactory factory;
-    private readonly ServerPublications? publications;
-    private readonly ISignalScheduler? scheduler;
+    private readonly ISignalScheduler scheduler;
     private readonly ServerFaultChannel faults;
     private readonly TimeProvider timeProvider;
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -22,18 +21,6 @@ public sealed class OpcUaServerController
     private IOpcUaServerInstance? server;
     private ISampleBatchSink? activeSink;
     private bool deleted;
-
-    public OpcUaServerController(Guid serverId, ISignalCatalog catalog, IOpcUaServerFactory factory,
-        ServerPublications publications, ServerFaultChannel faults, TimeProvider timeProvider)
-    {
-        this.serverId = serverId;
-        this.catalog = catalog;
-        this.factory = factory;
-        this.publications = publications;
-        this.faults = faults;
-        this.timeProvider = timeProvider;
-        status = new(serverId, OpcUaServerState.Stopped, null, null);
-    }
 
     public OpcUaServerController(Guid serverId, ISignalCatalog catalog, IOpcUaServerFactory factory,
         ISignalScheduler scheduler, ServerFaultChannel faults, TimeProvider timeProvider)
@@ -163,14 +150,6 @@ public sealed class OpcUaServerController
     }
 
     private Task SetSignalsAsync(ISampleBatchSink sink, IReadOnlyList<SignalDefinition> signals,
-        CancellationToken cancellationToken)
-    {
-        if (publications is not null)
-            return publications.SetSignalsAsync(sink, signals, cancellationToken);
-
-        if (scheduler is not null)
-            return scheduler.SetSignalsAsync(sink, signals.Select(signal => signal.Id).ToArray(), cancellationToken);
-
-        throw new InvalidOperationException("Не задан способ управления публикациями сервера.");
-    }
+        CancellationToken cancellationToken) =>
+        scheduler.SetSignalsAsync(sink, signals.Select(signal => signal.Id).ToArray(), cancellationToken);
 }
