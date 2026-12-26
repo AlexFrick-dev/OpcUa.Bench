@@ -75,16 +75,24 @@ public sealed class ShapeChangeTests : SchedulerTestBase
         await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 17, 18, 19]);
     }
 
+    /// <summary>Пачка сохраняет промежуточную форму при нескольких изменениях за окно.</summary>
     [Fact]
     public async Task MultipleShapeChangesInOneWindowPreserveIntermediateValues()
     {
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
-        await PublishFirstWindowAsync(scheduler);
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        SetTime(50);
+        var first = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, first.SignalId);
+        Assert.Equal(signal.SubmitInterval, first.Elapsed);
+        AssertWindowSamples(start, first.Samples, windowIndex: 0);
 
         SetTime(65);
-        await scheduler.ApplyAsync([new SignalPublication(WithOffset(signal, 15), [sinkMock])], default);
+        catalogStub.RaiseWaveformsChanged(new WaveformChangeSetStub(WithOffset(ToWaveform(signal), 15)));
         SetTime(85);
-        await scheduler.ApplyAsync([new SignalPublication(WithOffset(signal, 25), [sinkMock])], default);
+        catalogStub.RaiseWaveformsChanged(new WaveformChangeSetStub(WithOffset(ToWaveform(signal), 25)));
 
         SetTime(100);
         await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 17, 18, 29]);
