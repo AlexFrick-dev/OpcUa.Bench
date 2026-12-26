@@ -140,31 +140,38 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         Assert.Equal(1, secondSinkMock.BatchCount);
     }
 
+    // Неизвестный ID отклоняет замену и сохраняет действующее расписание.
     [Fact]
-    public async Task RemovingUnscheduledSignalLeavesPublicationsUnchanged()
+    public async Task UnknownSignalIdRejectsReplacementAndPreservesSchedule()
     {
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        var unscheduledSignal = CreateSecondSignal(signal.SubmitInterval);
+        var waveform = CreateWaveformFromDefinition(signal);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform);
         var factorySpy = new SampleSourceFactorySpy();
-        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time), catalogStub);
         var sinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
-        time.Advance(signal.SubmitInterval);
-        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
+        await scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId], default);
+        time.Advance(waveform.SubmitInterval);
+        Assert.Equal((waveform.SignalId, SamplesPerWindow, waveform.SubmitInterval),
+            await sinkMock.ReadSubmitAsync());
 
         time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(unscheduledSignal, [])], default);
+        var unknownSignalId = Guid.NewGuid();
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId, unknownSignalId], default));
         Assert.Equal(1, sinkMock.BatchCount);
+        Assert.DoesNotContain(factorySpy.CreateCalls, call => call.SignalId == unknownSignalId);
 
         time.Advance(halfWindow);
-        await AssertSecondWindowPublishedAsync(start, [sinkMock]);
-
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        var second = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(waveform.SignalId, second.SignalId);
+        Assert.Equal(waveform.SubmitInterval * 2, second.Elapsed);
+        AssertWindowSamples(start, second.Samples, windowIndex: 1);
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
         Assert.Equal(2, sinkMock.BatchCount);
-        Assert.DoesNotContain(factorySpy.CreateCalls, call => call.SignalId == unscheduledSignal.Id);
     }
 
     [Fact]
