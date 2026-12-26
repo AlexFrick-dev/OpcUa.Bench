@@ -15,31 +15,35 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// </summary>
 public sealed class ApplyBatchTests : SchedulerTestBase
 {
+    // Повторное назначение того же сигнала не меняет фазу расписания.
     [Fact]
     public async Task ReapplyingSameConfigurationPreservesSchedule()
     {
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
+        var waveform = CreateWaveformFromDefinition(signal);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time),
+            catalogStub);
         var sinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId], default);
         time.Advance(signal.SubmitInterval);
         var first = await sinkMock.ReadSubmitWithSamplesAsync();
-        Assert.Equal((signal.Id, signal.SubmitInterval), (first.SignalId, first.Elapsed));
+        Assert.Equal((waveform.SignalId, waveform.SubmitInterval), (first.SignalId, first.Elapsed));
         AssertWindowSamples(start, first.Samples, windowIndex: 0);
 
         time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId], default);
         Assert.Equal(1, sinkMock.BatchCount);
 
         time.Advance(halfWindow);
         var second = await sinkMock.ReadSubmitWithSamplesAsync();
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
 
         Assert.Equal(2, sinkMock.BatchCount);
-        Assert.Equal((signal.Id, signal.SubmitInterval * 2), (second.SignalId, second.Elapsed));
+        Assert.Equal((waveform.SignalId, waveform.SubmitInterval * 2), (second.SignalId, second.Elapsed));
         AssertWindowSamples(start, second.Samples, windowIndex: 1);
     }
 
