@@ -86,31 +86,33 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
         Assert.Equal(1, secondSinkMock.BatchCount);
     }
 
+    // Проверяет, что отмена во время создания источника сохраняет прежние назначения.
     [Fact]
-    public async Task CancellationDuringSourceCreationRejectsEntireBatch()
+    public async Task CancellationDuringSourceCreationRejectsNewAssignment()
     {
         var time = new FakeTimeProvider();
         using var cancellation = new CancellationTokenSource();
         // Если второй сигнал попадёт в расписание, его срок наступит раньше 100 мс.
         var secondSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(20));
-        var factorySpy = new SampleSourceFactorySpy(onCreate: definition =>
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal), ToWaveform(secondSignal));
+        var factorySpy = new SampleSourceFactorySpy(onCreateWaveform: waveform =>
         {
-            if (definition.Id == secondSignal.Id)
+            if (waveform.SignalId == secondSignal.Id)
                 cancellation.Cancel();
         });
-        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time), catalogStub);
         var secondSinkMock = new SampleBatchSinkMock(time);
-        var (start, originalSinkMock, currentSinkMock) = await ChangeSinkMidWindowAsync(scheduler, time);
+        var (start, originalSinkMock, currentSinkMock) =
+            await ChangeSinkMidWindowWithSetSignalsAsync(scheduler, time);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.ApplyAsync([
-            new SignalPublication(signal, [originalSinkMock]),
-            new SignalPublication(secondSignal, [secondSinkMock])
-        ], cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            scheduler.SetSignalsAsync(secondSinkMock, [secondSignal.Id], cancellation.Token));
         Assert.True(cancellation.IsCancellationRequested);
 
         time.Advance(signal.SubmitInterval / 2);
         await AssertSecondWindowPublishedAsync(start, [currentSinkMock]);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(currentSinkMock, [], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [], default);
         Assert.Equal(1, originalSinkMock.BatchCount);
         Assert.Equal(1, currentSinkMock.BatchCount);
         Assert.Equal(0, secondSinkMock.BatchCount);
