@@ -19,22 +19,25 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// </summary>
 public sealed class PublicationTimingTests : SchedulerTestBase
 {
+    // Проверяет повторную публикацию сигнала по его интервалу передачи.
     [Fact]
     public async Task SignalIsPublishedRepeatedly()
     {
         var time = new FakeTimeProvider();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
+        var waveform = ToWaveform(signal);
+        var catalogStub = new SignalCatalogStub(waveform);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time), catalogStub);
         var sinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId], default);
 
         time.Advance(TimeSpan.FromMilliseconds(SubmitIntervalMs));
-        Assert.Equal((signal.Id, SamplesPerWindow), await sinkMock.ReadBatchAsync());
+        Assert.Equal((waveform.SignalId, SamplesPerWindow), await sinkMock.ReadBatchAsync());
 
         time.Advance(TimeSpan.FromMilliseconds(SubmitIntervalMs));
-        Assert.Equal((signal.Id, SamplesPerWindow), await sinkMock.ReadBatchAsync());
+        Assert.Equal((waveform.SignalId, SamplesPerWindow), await sinkMock.ReadBatchAsync());
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
         Assert.Equal(2, sinkMock.BatchCount);
     }
 
