@@ -47,36 +47,56 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         AssertWindowSamples(start, second.Samples, windowIndex: 1);
     }
 
+    // Удаление одной связи оставляет общий сигнал назначенным другому получателю.
     [Fact]
-    public async Task SignalOmittedFromBatchKeepsItsScheduleAndSinks()
+    public async Task ReplacingSinkAssignmentsKeepsSharedSignalSchedule()
     {
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        var removedSignal = CreateSecondSignal(signal.SubmitInterval);
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
-        var remainingSinkMocks = new[] { new SampleBatchSinkMock(time), new SampleBatchSinkMock(time) };
-        var removedSinkMock = new SampleBatchSinkMock(time);
+        var sharedWaveform = CreateWaveformFromDefinition(signal);
+        var removedWaveform = CreateWaveformFromDefinition(CreateSecondSignal(signal.SubmitInterval));
+        var catalogStub = new SignalCatalogSchedulerStub(sharedWaveform, removedWaveform);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time),
+            catalogStub);
+        var firstSinkMock = new SampleBatchSinkMock(time);
+        var secondSinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, remainingSinkMocks),
-            new SignalPublication(removedSignal, [removedSinkMock])
-        ], default);
-        time.Advance(signal.SubmitInterval);
-        foreach (var sinkMock in remainingSinkMocks)
-            Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await sinkMock.ReadSubmitAsync());
-        Assert.Equal((removedSignal.Id, SamplesPerWindow, signal.SubmitInterval),
-            await removedSinkMock.ReadSubmitAsync());
+        await scheduler.SetSignalsAsync(firstSinkMock,
+            [sharedWaveform.SignalId, removedWaveform.SignalId], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [sharedWaveform.SignalId], default);
+        time.Advance(sharedWaveform.SubmitInterval);
+        var firstBatches = new[]
+        {
+            await firstSinkMock.ReadSubmitWithSamplesAsync(),
+            await firstSinkMock.ReadSubmitWithSamplesAsync()
+        };
+        var firstSharedBatch = Assert.Single(firstBatches, batch => batch.SignalId == sharedWaveform.SignalId);
+        var removedBatch = Assert.Single(firstBatches, batch => batch.SignalId == removedWaveform.SignalId);
+        var secondSharedBatch = await secondSinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(sharedWaveform.SubmitInterval, firstSharedBatch.Elapsed);
+        Assert.Equal(removedWaveform.SubmitInterval, removedBatch.Elapsed);
+        Assert.Equal(sharedWaveform.SignalId, secondSharedBatch.SignalId);
+        Assert.Equal(firstSharedBatch.Samples, secondSharedBatch.Samples);
+        AssertWindowSamples(start, firstSharedBatch.Samples, windowIndex: 0);
 
         time.Advance(halfWindow);
-        await scheduler.ApplyAsync([new SignalPublication(removedSignal, [])], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [sharedWaveform.SignalId], default);
 
         time.Advance(halfWindow);
-        await AssertSecondWindowPublishedAsync(start, remainingSinkMocks);
+        var firstSecondWindow = await firstSinkMock.ReadSubmitWithSamplesAsync();
+        var secondSecondWindow = await secondSinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(sharedWaveform.SignalId, firstSecondWindow.SignalId);
+        Assert.Equal(sharedWaveform.SignalId, secondSecondWindow.SignalId);
+        Assert.Equal(sharedWaveform.SubmitInterval * 2, firstSecondWindow.Elapsed);
+        Assert.Equal(firstSecondWindow.Elapsed, secondSecondWindow.Elapsed);
+        Assert.Equal(firstSecondWindow.Samples, secondSecondWindow.Samples);
+        AssertWindowSamples(start, firstSecondWindow.Samples, windowIndex: 1);
+        Assert.Equal(3, firstSinkMock.BatchCount);
+        Assert.Equal(2, secondSinkMock.BatchCount);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
-        Assert.All(remainingSinkMocks, sinkMock => Assert.Equal(2, sinkMock.BatchCount));
-        Assert.Equal(1, removedSinkMock.BatchCount);
+        await scheduler.SetSignalsAsync(firstSinkMock, [], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [], default);
     }
 
     [Fact]
