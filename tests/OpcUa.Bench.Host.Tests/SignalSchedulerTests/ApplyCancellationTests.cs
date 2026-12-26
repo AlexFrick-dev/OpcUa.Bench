@@ -33,37 +33,36 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
         Assert.Equal(1, currentSinkMock.BatchCount);
     }
 
+    // Проверяет, что отменённое изменение в очереди не меняет уже принятое назначение.
     [Fact]
     public async Task CancellationWhileQueuedPreservesAcceptedSinkChange()
     {
         var time = new FakeTimeProvider();
         var secondSignal = CreateSecondSignal(signal.SubmitInterval / 2);
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal), ToWaveform(secondSignal));
         var createStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var allowCreateToReturn = new ManualResetEventSlim();
         using var cancellation = new CancellationTokenSource();
-        var factorySpy = new SampleSourceFactorySpy(onCreate: definition =>
+        var factorySpy = new SampleSourceFactorySpy(onCreateWaveform: waveform =>
         {
-            if (definition.Id != secondSignal.Id)
+            if (waveform.SignalId != secondSignal.Id)
                 return;
 
             createStarted.SetResult();
             if (!allowCreateToReturn.Wait(TestTimeout))
                 throw new TimeoutException("Тест не разрешил завершить Create.");
         });
-        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time), catalogStub);
         var secondSinkMock = new SampleBatchSinkMock(time);
-        var (start, originalSinkMock, currentSinkMock) = await ChangeSinkMidWindowAsync(scheduler, time);
+        var (start, originalSinkMock, currentSinkMock) =
+            await ChangeSinkMidWindowWithSetSignalsAsync(scheduler, time);
 
-        var addingSignal = Task.Run(() => scheduler.ApplyAsync(
-            [new SignalPublication(secondSignal, [secondSinkMock])], default));
+        var addingSignal = Task.Run(() => scheduler.SetSignalsAsync(secondSinkMock, [secondSignal.Id], default));
         Task queued;
         try
         {
             await createStarted.Task.WaitAsync(TestTimeout);
-            queued = scheduler.ApplyAsync([
-                new SignalPublication(signal, [originalSinkMock]),
-                new SignalPublication(secondSignal, [])
-            ], cancellation.Token);
+            queued = scheduler.SetSignalsAsync(originalSinkMock, [signal.Id], cancellation.Token);
             Assert.False(queued.IsCompleted);
             cancellation.Cancel();
         }
@@ -79,10 +78,9 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
         var secondBatch = await secondSinkMock.ReadSubmitAsync();
         Assert.Equal((secondSignal.Id, signal.SubmitInterval * 2), (secondBatch.SignalId, secondBatch.Elapsed));
 
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, []),
-            new SignalPublication(secondSignal, [])
-        ], default);
+        await scheduler.SetSignalsAsync(originalSinkMock, [], default);
+        await scheduler.SetSignalsAsync(currentSinkMock, [], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [], default);
         Assert.Equal(1, originalSinkMock.BatchCount);
         Assert.Equal(1, currentSinkMock.BatchCount);
         Assert.Equal(1, secondSinkMock.BatchCount);
