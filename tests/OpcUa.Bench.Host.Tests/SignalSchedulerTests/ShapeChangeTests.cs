@@ -55,7 +55,7 @@ public sealed class ShapeChangeTests : SchedulerTestBase
 
     /// <summary>Отсчёт на времени получения изменения уже использует новую форму.</summary>
     [Fact]
-    public async Task SampleAtApplyTimeUsesNewShape()
+    public async Task SampleAtChangeReceiveTimeUsesNewShape()
     {
         var catalogStub = new SignalCatalogStub(ToWaveform(signal));
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),

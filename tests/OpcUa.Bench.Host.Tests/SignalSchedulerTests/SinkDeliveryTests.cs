@@ -11,7 +11,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// При изменении состава получателей источник остаётся прежним. После удаления расписания
 /// повторное подключение сигнала создаёт один новый источник для всех получателей.
 /// Подключённый в середине окна получатель получает полную пачку в срок, а отключённый
-/// перестаёт получать пачки после завершения ApplyAsync. Расписание остальных сохраняется.
+/// перестаёт получать пачки после завершения отключения через SetSignalsAsync. Расписание остальных сохраняется.
 /// Отключение последнего получателя дожидается текущего Submit, отбрасывает незавершённое
 /// окно и останавливает вычисление отсчётов. Для двух сигналов у одного получателя
 /// планировщик вызывает Submit отдельно по каждому сигналу.
@@ -228,7 +228,7 @@ public sealed class SinkDeliveryTests : SchedulerTestBase, IDisposable
     }
 
     [Fact]
-    public async Task RemovedSinkReceivesNoFurtherBatchesAfterApplyAsyncCompletes()
+    public async Task RemovedSinkReceivesNoBatchesAfterDisconnectionCompletes()
     {
         var time = new FakeTimeProvider();
         var halfWindow = signal.SubmitInterval / 2;

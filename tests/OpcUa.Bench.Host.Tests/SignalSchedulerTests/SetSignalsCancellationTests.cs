@@ -10,7 +10,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Отменённое изменение сохраняет действующие назначения и расписания. Успешно завершённое
 /// изменение остаётся активным после последующей отмены токена.
 /// </summary>
-public sealed class ApplyCancellationTests : SchedulerTestBase
+public sealed class SetSignalsCancellationTests : SchedulerTestBase
 {
     // Проверяет, что отменённое до обработки подключение получателя не меняет принятое назначение.
     [Fact]

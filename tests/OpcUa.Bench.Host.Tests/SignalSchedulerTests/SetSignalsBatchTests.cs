@@ -10,7 +10,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// Планировщик получает начальные формы сигналов из каталога и сохраняет расписание при изменении получателей.
 /// Если команда отклонена, действующие назначения и расписания остаются без изменений.
 /// </summary>
-public sealed class ApplyBatchTests : SchedulerTestBase
+public sealed class SetSignalsBatchTests : SchedulerTestBase
 {
     // Повторное назначение того же сигнала не меняет фазу расписания.
     [Fact]
