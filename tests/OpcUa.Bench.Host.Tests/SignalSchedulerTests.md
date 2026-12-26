@@ -1,6 +1,6 @@
 # TODO — открытые вопросы по планировщику сигналов
 
-Связанные тесты — [расписание публикаций](SignalSchedulerTests/PublicationTimingTests.cs), [доставка получателям](SignalSchedulerTests/SinkDeliveryTests.cs), [пакетное применение изменений](SignalSchedulerTests/ApplyBatchTests.cs) и [отмена изменений](SignalSchedulerTests/ApplyCancellationTests.cs).
+Связанные тесты — [расписание публикаций](SignalSchedulerTests/PublicationTimingTests.cs), [доставка получателям](SignalSchedulerTests/SinkDeliveryTests.cs), [замена наборов назначений](SignalSchedulerTests/ApplyBatchTests.cs) и [отмена замены назначений](SignalSchedulerTests/ApplyCancellationTests.cs).
 
 [Спецификация пакетного изменения публикаций](../../doc/specs/scheduler/signal-changes.md) описывает подключение и отключение получателей, применение и отмену изменений. В ней приведены примеры первой пачки, смены формы, временных параметров и типа данных.
 
