@@ -195,9 +195,6 @@ public sealed class OpcUaServerControllerTests : IAsyncLifetime
             ISampleBatchSink sink, IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
             SetSignalsCore(sink, signalIds);
 
-        public Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken)
-            => throw new NotSupportedException();
-
         private Task SetSignalsCore(ISampleBatchSink sink, IReadOnlyList<Guid> signalIds)
         {
             var call = (sink, signalIds.ToArray());

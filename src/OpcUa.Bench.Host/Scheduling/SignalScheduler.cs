@@ -48,10 +48,6 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
             cancellationToken);
     }
 
-    public Task ApplyAsync(IReadOnlyList<SignalPublication> publications, CancellationToken cancellationToken) =>
-        ChangePublicationsAsync((receivedAt, token) => new(PrepareBatch(publications, receivedAt, token)),
-            cancellationToken);
-
     private void OnWaveformsChanged(IWaveformChangeSet changeSet) =>
         EnqueueChange((receivedAt, _) => new(PrepareWaveformChanges(changeSet, receivedAt)), default, null);
 
@@ -102,38 +98,6 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                 }
             });
         }
-    }
-
-    private Dictionary<Guid, ScheduledPublication> PrepareBatch(IReadOnlyList<SignalPublication> publications,
-        TimeSpan receivedAt, CancellationToken cancellationToken)
-    {
-        if (publications.Count == 0)
-            return active;
-
-        var next = new Dictionary<Guid, ScheduledPublication>(active);
-        var signalIds = new HashSet<Guid>(publications.Count);
-        foreach (var (signal, sinks) in publications)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!signalIds.Add(signal.Id))
-                throw new ArgumentException($"Сигнал {signal.Id} повторяется в пакете.", nameof(publications));
-
-            if (sinks.Count == 0)
-            {
-                next.Remove(signal.Id);
-                continue;
-            }
-
-            var destinations = sinks.ToArray();
-            if (HasDuplicateSinks(destinations))
-                throw new ArgumentException($"У сигнала {signal.Id} повторяется получатель.", nameof(publications));
-
-            var schedule = active.TryGetValue(signal.Id, out var current)
-                ? current.Schedule.WithDefinition(signal, sources, receivedAt)
-                : new SignalSchedule(signal, sources, clock, receivedAt);
-            next[signal.Id] = new ScheduledPublication(schedule, destinations);
-        }
-        return next;
     }
 
     private Dictionary<Guid, ScheduledPublication> PrepareWaveformChanges(
@@ -214,20 +178,6 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
                 throw new ArgumentException($"Сигнал {id} отсутствует в каталоге.", nameof(signalIds));
         }
         return waveforms;
-    }
-
-    private static bool HasDuplicateSinks(ISampleBatchSink[] sinks)
-    {
-        if (sinks.Length < 2)
-            return false;
-
-        var seen = new HashSet<ISampleBatchSink>(ReferenceEqualityComparer.Instance);
-        foreach (var sink in sinks)
-        {
-            if (!seen.Add(sink))
-                return true;
-        }
-        return false;
     }
 
     private async Task RunAsync()
