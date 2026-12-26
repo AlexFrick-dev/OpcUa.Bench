@@ -54,14 +54,22 @@ public sealed class ShapeChangeTests : SchedulerTestBase
         Assert.Equal(3, sinkMock.BatchCount);
     }
 
+    /// <summary>Отсчёт на времени получения изменения уже использует новую форму.</summary>
     [Fact]
     public async Task SampleAtApplyTimeUsesNewShape()
     {
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
-        await PublishFirstWindowAsync(scheduler);
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        SetTime(50);
+        var first = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, first.SignalId);
+        Assert.Equal(signal.SubmitInterval, first.Elapsed);
+        AssertWindowSamples(start, first.Samples, windowIndex: 0);
 
         SetTime(70);
-        await scheduler.ApplyAsync([new SignalPublication(WithOffset(signal, 15), [sinkMock])], default);
+        catalogStub.RaiseWaveformsChanged(new WaveformChangeSetStub(WithOffset(ToWaveform(signal), 15)));
 
         SetTime(100);
         await AssertSecondBatchAsync(sinkMock, signal.Id, 100, [5, 6, 17, 18, 19]);
