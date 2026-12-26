@@ -297,33 +297,4 @@ public sealed class SetSignalsTests : SchedulerTestBase
         Assert.Equal(12.5, sample.Value.AsDouble());
     }
 
-    private sealed class SignalCatalogStub(params SignalWaveform[] waveforms) : ISignalCatalog
-    {
-        public IReadOnlyList<SignalWaveform> Waveforms { get; set; } = waveforms;
-
-        public event Action<IWaveformChangeSet>? WaveformsChanged
-        {
-            add { }
-            remove { }
-        }
-
-        public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
-            IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SignalWaveform>>(Waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray());
-
-        public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<SignalDefinition>> ResolveAsync(SignalSelection selection,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task SaveAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task SaveAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task DeleteAsync(Guid signalId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
 }
