@@ -102,6 +102,12 @@ public abstract class SchedulerTestBase
         public ISampleSource Create(SignalWaveform waveform)
         {
             onCreateWaveform?.Invoke(waveform);
+            if (waveform.SignalId == failOnCreateFor)
+            {
+                CreateCalls.Add((waveform.SignalId, null));
+                throw new InvalidOperationException("Ошибка создания источника сигнала.");
+            }
+
             var sourceSpy = new SampleSourceSpy(factory.Create(waveform));
             CreateCalls.Add((waveform.SignalId, sourceSpy));
             return sourceSpy;

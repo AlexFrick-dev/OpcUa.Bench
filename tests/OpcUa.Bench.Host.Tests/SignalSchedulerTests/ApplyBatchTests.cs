@@ -174,49 +174,42 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         Assert.Equal(2, sinkMock.BatchCount);
     }
 
+    // Ошибка создания одного источника отклоняет всю замену набора сигналов.
     [Fact]
-    public async Task SourceCreationFailureRejectsEntireBatchAndPreservesPublications()
+    public async Task SourceCreationFailureRejectsEntireReplacementAndPreservesSchedule()
     {
         var time = new FakeTimeProvider();
         var start = time.GetUtcNow();
         var halfWindow = signal.SubmitInterval / 2;
-        var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
-        var failingSignal = new SignalDefinition(Guid.NewGuid(), SignalName.Parse("Мощность"),
-            signal.Grid, halfWindow, signal.Source);
-        var factorySpy = new SampleSourceFactorySpy(failOnCreateFor: failingSignal.Id);
-        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time));
-        var firstSinkMock = new SampleBatchSinkMock(time);
-        var secondSinkMock = new SampleBatchSinkMock(time);
-        var newSinkMock = new SampleBatchSinkMock(time);
+        var currentWaveform = CreateWaveformFromDefinition(signal);
+        var newWaveform = CreateWaveformFromDefinition(CreateSecondSignal(signal.SubmitInterval * 2));
+        var failingWaveform = CreateWaveformFromDefinition(CreateSecondSignal(signal.SubmitInterval * 2));
+        var catalogStub = new SignalCatalogSchedulerStub(currentWaveform, newWaveform, failingWaveform);
+        var factorySpy = new SampleSourceFactorySpy(failOnCreateFor: failingWaveform.SignalId);
+        await using var scheduler = new SignalScheduler(factorySpy, new PublicationClock(time), catalogStub);
+        var sinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, [firstSinkMock]),
-            new SignalPublication(secondSignal, [secondSinkMock])
-        ], default);
+        await scheduler.SetSignalsAsync(sinkMock, [currentWaveform.SignalId], default);
         time.Advance(signal.SubmitInterval);
-        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await firstSinkMock.ReadSubmitAsync());
+        Assert.Equal((currentWaveform.SignalId, SamplesPerWindow, currentWaveform.SubmitInterval),
+            await sinkMock.ReadSubmitAsync());
 
         time.Advance(halfWindow);
-        await Assert.ThrowsAnyAsync<Exception>(() => scheduler.ApplyAsync([
-            new SignalPublication(signal, [newSinkMock]),
-            new SignalPublication(secondSignal, []),
-            new SignalPublication(failingSignal, [newSinkMock])
-        ], default));
-        Assert.Contains(factorySpy.CreateCalls, call => call.SignalId == failingSignal.Id && call.SourceSpy is null);
-        Assert.Equal(1, firstSinkMock.BatchCount);
-        Assert.Equal(0, secondSinkMock.BatchCount);
-        Assert.Equal(0, newSinkMock.BatchCount);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => scheduler.SetSignalsAsync(sinkMock,
+            [newWaveform.SignalId, failingWaveform.SignalId], default));
+        Assert.Contains(factorySpy.CreateCalls,
+            call => call.SignalId == newWaveform.SignalId && call.SourceSpy is not null);
+        Assert.Contains(factorySpy.CreateCalls,
+            call => call.SignalId == failingWaveform.SignalId && call.SourceSpy is null);
+        Assert.Equal(1, sinkMock.BatchCount);
 
         time.Advance(halfWindow);
-        await AssertBothSignalsPublishedOnScheduleAsync(start, secondSignal, firstSinkMock, secondSinkMock);
-
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, []),
-            new SignalPublication(secondSignal, [])
-        ], default);
-        Assert.Equal(2, firstSinkMock.BatchCount);
-        Assert.Equal(1, secondSinkMock.BatchCount);
-        Assert.Equal(0, newSinkMock.BatchCount);
+        var second = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(currentWaveform.SignalId, second.SignalId);
+        Assert.Equal(currentWaveform.SubmitInterval * 2, second.Elapsed);
+        AssertWindowSamples(start, second.Samples, windowIndex: 1);
+        Assert.Equal(2, sinkMock.BatchCount);
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
     }
 
     [Fact]
