@@ -25,14 +25,22 @@ public sealed class ShapeChangeTests : SchedulerTestBase
         sinkMock = new SampleBatchSinkMock(timeFake);
     }
 
+    /// <summary>Смена формы внутри окна сохраняет сроки последующих публикаций.</summary>
     [Fact]
     public async Task ShapeChangeMidWindowPreservesPhaseAndPublishesOneBatchOnSchedule()
     {
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
-        await PublishFirstWindowAsync(scheduler);
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+        await scheduler.SetSignalsAsync(sinkMock, [signal.Id], default);
+        SetTime(50);
+        var first = await sinkMock.ReadSubmitWithSamplesAsync();
+        Assert.Equal(signal.Id, first.SignalId);
+        Assert.Equal(signal.SubmitInterval, first.Elapsed);
+        AssertWindowSamples(start, first.Samples, windowIndex: 0);
 
         SetTime(75);
-        await scheduler.ApplyAsync([new SignalPublication(WithOffset(signal, 15), [sinkMock])], default);
+        catalogStub.RaiseWaveformsChanged(new WaveformChangeSetStub(WithOffset(ToWaveform(signal), 15)));
         Assert.Equal(1, sinkMock.BatchCount);
 
         SetTime(100);
@@ -159,6 +167,12 @@ public sealed class ShapeChangeTests : SchedulerTestBase
         new(original.Id, original.Name, original.Grid, original.SubmitInterval,
             new SawSourceDefinition(Amplitude: 5, Offset: offset));
 
+    private static SignalWaveform ToWaveform(SignalDefinition definition) =>
+        new(definition.Id, definition.Grid, definition.Source, definition.SubmitInterval);
+
+    private static SignalWaveform WithOffset(SignalWaveform original, double offset) =>
+        original with { Source = new SawSourceDefinition(Amplitude: 5, Offset: offset) };
+
     private async Task PublishFirstWindowAsync(ISignalScheduler scheduler)
     {
         await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
@@ -182,5 +196,40 @@ public sealed class ShapeChangeTests : SchedulerTestBase
             Assert.Equal(expectedValues[i], sample.Value.AsDouble(), 8);
         });
         Assert.Equal(2, receiverMock.BatchCount);
+    }
+
+    private sealed class SignalCatalogStub(params SignalWaveform[] waveforms) : ISignalCatalog
+    {
+        public event Action<IWaveformChangeSet>? WaveformsChanged;
+
+        public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
+            IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<SignalWaveform>>(
+                waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray());
+
+        public void RaiseWaveformsChanged(IWaveformChangeSet changeSet) => WaveformsChanged?.Invoke(changeSet);
+
+        public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<SignalDefinition>> ResolveAsync(
+            SignalSelection selection, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task SaveAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task SaveAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task DeleteAsync(Guid signalId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class WaveformChangeSetStub(params SignalWaveform[] waveforms) : IWaveformChangeSet
+    {
+        public IReadOnlyList<Guid> SignalIds { get; } = waveforms.Select(waveform => waveform.SignalId).ToArray();
+
+        public IReadOnlyList<SignalWaveform> GetWaveforms(IReadOnlyList<Guid> signalIds) =>
+            waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray();
     }
 }
