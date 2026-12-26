@@ -41,33 +41,35 @@ public sealed class PublicationTimingTests : SchedulerTestBase
         Assert.Equal(2, sinkMock.BatchCount);
     }
 
+    // Проверяет независимые расписания сигналов с разными интервалами передачи.
     [Fact]
     public async Task SignalsWithDifferentSubmitIntervalsArePublishedOnTheirOwnSchedules()
     {
         var time = new FakeTimeProvider();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
+        var waveform = ToWaveform(signal);
         var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
+        var secondWaveform = ToWaveform(secondSignal);
+        var catalogStub = new SignalCatalogStub(waveform, secondWaveform);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time),
+            catalogStub);
         var firstSinkMock = new SampleBatchSinkMock(time);
         var secondSinkMock = new SampleBatchSinkMock(time);
 
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, [firstSinkMock]),
-            new SignalPublication(secondSignal, [secondSinkMock])
-        ], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [waveform.SignalId], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [secondWaveform.SignalId], default);
 
         for (int window = 1; window <= 4; window++)
         {
             time.Advance(signal.SubmitInterval);
             var elapsed = signal.SubmitInterval * window;
-            Assert.Equal((signal.Id, SamplesPerWindow, elapsed), await firstSinkMock.ReadSubmitAsync());
+            Assert.Equal((waveform.SignalId, SamplesPerWindow, elapsed), await firstSinkMock.ReadSubmitAsync());
             if (window % 2 == 0)
-                Assert.Equal((secondSignal.Id, SamplesPerWindow * 2, elapsed), await secondSinkMock.ReadSubmitAsync());
+                Assert.Equal((secondWaveform.SignalId, SamplesPerWindow * 2, elapsed),
+                    await secondSinkMock.ReadSubmitAsync());
         }
 
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, []),
-            new SignalPublication(secondSignal, [])
-        ], default);
+        await scheduler.SetSignalsAsync(firstSinkMock, [], default);
+        await scheduler.SetSignalsAsync(secondSinkMock, [], default);
         Assert.Equal(4, firstSinkMock.BatchCount);
         Assert.Equal(2, secondSinkMock.BatchCount);
     }
