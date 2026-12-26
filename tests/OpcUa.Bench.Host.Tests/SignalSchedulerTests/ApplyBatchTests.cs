@@ -212,43 +212,45 @@ public sealed class ApplyBatchTests : SchedulerTestBase
         await scheduler.SetSignalsAsync(sinkMock, [], default);
     }
 
+    // Повторный ID отклоняет замену и оставляет прежние назначения активными.
     [Fact]
-    public async Task DuplicateSignalIdRejectsEntireBatchAndPreservesPublications()
+    public async Task DuplicateSignalIdRejectsEntireReplacementAndPreservesPublications()
     {
         var timeFake = new FakeTimeProvider();
         var start = timeFake.GetUtcNow();
-        var secondSignal = CreateSecondSignal(signal.SubmitInterval * 2);
-        var duplicate = new SignalDefinition(secondSignal.Id, SignalName.Parse("Мощность"),
-            secondSignal.Grid, secondSignal.SubmitInterval, secondSignal.Source);
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
-        var firstSinkMock = new SampleBatchSinkMock(timeFake);
-        var secondSinkMock = new SampleBatchSinkMock(timeFake);
-        var newSinkMock = new SampleBatchSinkMock(timeFake);
+        var firstWaveform = CreateWaveformFromDefinition(signal);
+        var secondWaveform = CreateWaveformFromDefinition(CreateSecondSignal(signal.SubmitInterval * 2));
+        var catalogStub = new SignalCatalogSchedulerStub(firstWaveform, secondWaveform);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
+        var sinkMock = new SampleBatchSinkMock(timeFake);
 
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, [firstSinkMock]),
-            new SignalPublication(secondSignal, [secondSinkMock])
-        ], default);
+        await scheduler.SetSignalsAsync(sinkMock, [firstWaveform.SignalId, secondWaveform.SignalId], default);
         timeFake.SetUtcNow(start.AddMilliseconds(50));
-        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await firstSinkMock.ReadSubmitAsync());
+        Assert.Equal((firstWaveform.SignalId, SamplesPerWindow, firstWaveform.SubmitInterval),
+            await sinkMock.ReadSubmitAsync());
 
         timeFake.SetUtcNow(start.AddMilliseconds(75));
-        await Assert.ThrowsAnyAsync<Exception>(() => scheduler.ApplyAsync([
-            new SignalPublication(secondSignal, [newSinkMock]),
-            new SignalPublication(signal, []),
-            new SignalPublication(duplicate, [])
-        ], default));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => scheduler.SetSignalsAsync(sinkMock,
+            [secondWaveform.SignalId, firstWaveform.SignalId, secondWaveform.SignalId], default));
 
         timeFake.SetUtcNow(start.AddMilliseconds(100));
-        await AssertBothSignalsPublishedOnScheduleAsync(start, secondSignal, firstSinkMock, secondSinkMock);
-
-        await scheduler.ApplyAsync([
-            new SignalPublication(signal, []),
-            new SignalPublication(secondSignal, [])
-        ], default);
-        Assert.Equal(2, firstSinkMock.BatchCount);
-        Assert.Equal(1, secondSinkMock.BatchCount);
-        Assert.Equal(0, newSinkMock.BatchCount);
+        var secondWindowBatches = new[]
+        {
+            await sinkMock.ReadSubmitWithSamplesAsync(),
+            await sinkMock.ReadSubmitWithSamplesAsync()
+        };
+        var firstSignalBatch = Assert.Single(secondWindowBatches,
+            batch => batch.SignalId == firstWaveform.SignalId);
+        var secondSignalBatch = Assert.Single(secondWindowBatches,
+            batch => batch.SignalId == secondWaveform.SignalId);
+        Assert.Equal(firstWaveform.SubmitInterval * 2, firstSignalBatch.Elapsed);
+        AssertWindowSamples(start, firstSignalBatch.Samples, windowIndex: 1);
+        Assert.Equal(secondWaveform.SubmitInterval, secondSignalBatch.Elapsed);
+        AssertWindowSamples(start, secondSignalBatch.Samples, windowIndex: 0,
+            samplesPerWindow: SamplesPerWindow * 2);
+        Assert.Equal(3, sinkMock.BatchCount);
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
     }
 
     [Fact]
