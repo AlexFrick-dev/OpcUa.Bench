@@ -12,19 +12,23 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// </summary>
 public sealed class ApplyCancellationTests : SchedulerTestBase
 {
+    // Проверяет, что отменённое до обработки подключение получателя не меняет принятое назначение.
     [Fact]
-    public async Task CancellationBeforeApplyPreservesAcceptedSinkChange()
+    public async Task CancellationBeforeAssignmentPreservesAcceptedSinkChange()
     {
         var time = new FakeTimeProvider();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time));
-        var (start, originalSinkMock, currentSinkMock) = await ChangeSinkMidWindowAsync(scheduler, time);
+        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time),
+            catalogStub);
+        var (start, originalSinkMock, currentSinkMock) =
+            await ChangeSinkMidWindowWithSetSignalsAsync(scheduler, time);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.ApplyAsync(
-            [new SignalPublication(signal, [originalSinkMock])], new CancellationToken(canceled: true)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.SetSignalsAsync(
+            originalSinkMock, [signal.Id], new CancellationToken(canceled: true)));
 
         time.Advance(signal.SubmitInterval / 2);
         await AssertSecondWindowPublishedAsync(start, [currentSinkMock]);
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(currentSinkMock, [], default);
         Assert.Equal(1, originalSinkMock.BatchCount);
         Assert.Equal(1, currentSinkMock.BatchCount);
     }
@@ -145,6 +149,24 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
 
         time.Advance(signal.SubmitInterval / 2);
         await scheduler.ApplyAsync([new SignalPublication(signal, [currentSinkMock])], changeToken);
+        return (start, originalSinkMock, currentSinkMock);
+    }
+
+    private async Task<(DateTimeOffset Start, SampleBatchSinkMock OriginalSinkMock, SampleBatchSinkMock CurrentSinkMock)>
+        ChangeSinkMidWindowWithSetSignalsAsync(
+            ISignalScheduler scheduler, FakeTimeProvider time, CancellationToken changeToken = default)
+    {
+        var start = time.GetUtcNow();
+        var originalSinkMock = new SampleBatchSinkMock(time);
+        var currentSinkMock = new SampleBatchSinkMock(time);
+
+        await scheduler.SetSignalsAsync(originalSinkMock, [signal.Id], default);
+        time.Advance(signal.SubmitInterval);
+        Assert.Equal((signal.Id, SamplesPerWindow, signal.SubmitInterval), await originalSinkMock.ReadSubmitAsync());
+
+        time.Advance(signal.SubmitInterval / 2);
+        await scheduler.SetSignalsAsync(currentSinkMock, [signal.Id], changeToken);
+        await scheduler.SetSignalsAsync(originalSinkMock, [], changeToken);
         return (start, originalSinkMock, currentSinkMock);
     }
 }
