@@ -5,10 +5,10 @@ using OpcUa.Bench.Host.Signals.Sources;
 namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 
 /// <summary>
-/// Проверяет поведение планировщика при отмене изменений назначений получателей.
+/// Проверяет, как планировщик обрабатывает отмену изменений назначений получателей через SetSignalsAsync.
 ///
-/// Отменённое изменение не меняет действующие назначения и расписания. Успешно завершённое
-/// изменение остаётся активным после отмены токена.
+/// Отменённое изменение сохраняет действующие назначения и расписания. Успешно завершённое
+/// изменение остаётся активным после последующей отмены токена.
 /// </summary>
 public sealed class ApplyCancellationTests : SchedulerTestBase
 {
@@ -17,7 +17,7 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
     public async Task CancellationBeforeAssignmentPreservesAcceptedSinkChange()
     {
         var time = new FakeTimeProvider();
-        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        var catalogStub = new SignalCatalogSchedulerStub(CreateWaveformFromDefinition(signal));
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time),
             catalogStub);
         var (start, originalSinkMock, currentSinkMock) =
@@ -39,7 +39,8 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
     {
         var time = new FakeTimeProvider();
         var secondSignal = CreateSecondSignal(signal.SubmitInterval / 2);
-        var catalogStub = new SignalCatalogStub(ToWaveform(signal), ToWaveform(secondSignal));
+        var catalogStub = new SignalCatalogSchedulerStub(
+            CreateWaveformFromDefinition(signal), CreateWaveformFromDefinition(secondSignal));
         var createStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var allowCreateToReturn = new ManualResetEventSlim();
         using var cancellation = new CancellationTokenSource();
@@ -94,7 +95,8 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
         using var cancellation = new CancellationTokenSource();
         // Если второй сигнал попадёт в расписание, его срок наступит раньше 100 мс.
         var secondSignal = CreateSecondSignal(TimeSpan.FromMilliseconds(20));
-        var catalogStub = new SignalCatalogStub(ToWaveform(signal), ToWaveform(secondSignal));
+        var catalogStub = new SignalCatalogSchedulerStub(
+            CreateWaveformFromDefinition(signal), CreateWaveformFromDefinition(secondSignal));
         var factorySpy = new SampleSourceFactorySpy(onCreateWaveform: waveform =>
         {
             if (waveform.SignalId == secondSignal.Id)
@@ -124,7 +126,7 @@ public sealed class ApplyCancellationTests : SchedulerTestBase
     {
         var time = new FakeTimeProvider();
         using var cancellation = new CancellationTokenSource();
-        var catalogStub = new SignalCatalogStub(ToWaveform(signal));
+        var catalogStub = new SignalCatalogSchedulerStub(CreateWaveformFromDefinition(signal));
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(time),
             catalogStub);
 
