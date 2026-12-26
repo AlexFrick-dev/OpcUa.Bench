@@ -111,20 +111,24 @@ public sealed class PublicationTimingTests : SchedulerTestBase
         AssertWindowSamples(start, secondBatch.Samples, windowIndex: 1);
     }
 
+    // Проверяет, что после подключения внутри окна передаются только новые отсчёты.
     [Fact]
     public async Task SignalAddedMidWindowPublishesOnlySamplesFromConnectionTimeToWindowEnd()
     {
         var timeFake = new FakeTimeProvider();
         var start = timeFake.GetUtcNow();
-        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake));
+        var waveform = ToWaveform(signal);
+        var catalogStub = new SignalCatalogStub(waveform);
+        await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
+            catalogStub);
         var sinkMock = new SampleBatchSinkMock(timeFake);
 
         timeFake.SetUtcNow(start.AddMilliseconds(75));
-        await scheduler.ApplyAsync([new SignalPublication(signal, [sinkMock])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [waveform.SignalId], default);
 
         timeFake.SetUtcNow(start.AddMilliseconds(100));
         var batch = await sinkMock.ReadSubmitWithSamplesAsync();
-        Assert.Equal(signal.Id, batch.SignalId);
+        Assert.Equal(waveform.SignalId, batch.SignalId);
         Assert.Equal(TimeSpan.FromMilliseconds(100), batch.Elapsed);
         Assert.Equal(2, batch.Samples.Length);
         Assert.Equal(start.AddMilliseconds(80), batch.Samples[0].SourceTimestamp);
@@ -132,7 +136,7 @@ public sealed class PublicationTimingTests : SchedulerTestBase
         Assert.Equal(start.AddMilliseconds(90), batch.Samples[1].SourceTimestamp);
         Assert.Equal(9, batch.Samples[1].Value.AsDouble(), 8);
 
-        await scheduler.ApplyAsync([new SignalPublication(signal, [])], default);
+        await scheduler.SetSignalsAsync(sinkMock, [], default);
         Assert.Equal(1, sinkMock.BatchCount);
     }
 
