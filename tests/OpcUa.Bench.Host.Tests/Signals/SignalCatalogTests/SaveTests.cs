@@ -4,7 +4,7 @@ using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
 
-namespace OpcUa.Bench.Host.Tests.SignalCatalogTests;
+namespace OpcUa.Bench.Host.Tests.Signals.SignalCatalogTests;
 
 /// <summary>
 /// Каталог сохраняет определения сигналов и публикует снимки изменений форм существующих сигналов.

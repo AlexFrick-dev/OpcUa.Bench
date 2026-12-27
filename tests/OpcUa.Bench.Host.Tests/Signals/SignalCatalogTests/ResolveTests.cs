@@ -3,7 +3,7 @@ using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
 
-namespace OpcUa.Bench.Host.Tests.SignalCatalogTests;
+namespace OpcUa.Bench.Host.Tests.Signals.SignalCatalogTests;
 
 /// <summary>
 /// Каталог применяет критерии отбора к текущим определениям сигналов и возвращает снимок состава публикации.
