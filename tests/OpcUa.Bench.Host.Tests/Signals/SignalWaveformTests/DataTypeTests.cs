@@ -1,12 +1,12 @@
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace OpcUa.Bench.Host.Tests;
+namespace OpcUa.Bench.Host.Tests.Signals.SignalWaveformTests;
 
 /// <summary>
 /// Тип данных формы сигнала совпадает с типом данных её источника.
 /// </summary>
-public class SignalWaveformTests
+public class DataTypeTests
 {
     [Fact]
     public void DataTypeMatchesSourceDefinition()

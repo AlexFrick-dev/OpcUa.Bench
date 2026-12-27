@@ -1,14 +1,14 @@
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace OpcUa.Bench.Host.Tests;
+namespace OpcUa.Bench.Host.Tests.Signals.WaveformChangeSetTests;
 
 /// <summary>
 /// Снимок возвращает формы этого сохранения по запрошенным идентификаторам.
 /// SignalIds перечисляет идентификаторы всех форм снимка.
 /// Замена формы во входном списке не меняет форму в снимке.
 /// </summary>
-public class WaveformChangeSetTests
+public class SnapshotTests
 {
     [Fact]
     public void GetWaveformsReturnsOnlyRequestedForms()
