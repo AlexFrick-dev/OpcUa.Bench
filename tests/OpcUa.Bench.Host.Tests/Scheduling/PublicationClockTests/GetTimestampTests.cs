@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 
-namespace OpcUa.Bench.Host.Tests.PublicationClockTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.PublicationClockTests;
 
 /// <summary>
 /// Для нулевой отметки GetTimestamp возвращает время создания часов в UTC.

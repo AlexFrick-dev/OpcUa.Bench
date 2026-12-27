@@ -2,7 +2,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 
-namespace OpcUa.Bench.Host.Tests.PublicationClockTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.PublicationClockTests;
 
 /// <summary>
 /// CreateTimer создаёт независимые таймеры на общей шкале времени.

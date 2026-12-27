@@ -1,10 +1,11 @@
 using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
+using OpcUa.Bench.Host.Tests.Scheduling;
 
-namespace OpcUa.Bench.Host.Tests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.SignalScheduleTests;
 
-public class SignalScheduleTests
+public class SubmissionTests
 {
     private static readonly DateTimeOffset Start = DateTimeOffset.UnixEpoch;
 
@@ -78,26 +79,6 @@ public class SignalScheduleTests
         Assert.Equal(2_592_000_000L, schedule.GetPendingCount(elapsed));
         Assert.Equal(8, schedule.SubmitDue(elapsed, new SignalSample[8], new Sink()));
         Assert.Equal(2_591_999_992L, schedule.GetPendingCount(elapsed));
-    }
-
-    [Fact]
-    public void UtcCorrectionDoesNotMoveThePublicationClock()
-    {
-        var time = new TestTime();
-        var clock = new PublicationClock(time);
-        time.Utc = Start.AddSeconds(-2);
-        time.Timestamp = TimeSpan.FromMilliseconds(123).Ticks;
-        Assert.Equal(Start, clock.GetTimestamp(TimeSpan.Zero));
-        Assert.Equal(TimeSpan.FromMilliseconds(123), clock.Elapsed);
-    }
-
-    private sealed class TestTime : TimeProvider
-    {
-        public DateTimeOffset Utc { get; set; } = Start;
-        public long Timestamp { get; set; }
-        public override DateTimeOffset GetUtcNow() => Utc;
-        public override long GetTimestamp() => Timestamp;
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     }
 
     private sealed class Sink : ISampleBatchSink
