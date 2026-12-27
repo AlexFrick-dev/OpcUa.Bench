@@ -1,7 +1,7 @@
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace OpcUa.Bench.Host.Tests;
+namespace OpcUa.Bench.Host.Tests.Signals.Sources.SampleSourceFactoryTests;
 
 public class ManualInterpolationTests
 {

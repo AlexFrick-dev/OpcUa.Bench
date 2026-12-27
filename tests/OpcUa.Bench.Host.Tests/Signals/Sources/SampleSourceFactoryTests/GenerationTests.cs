@@ -1,12 +1,10 @@
-using System.Runtime.CompilerServices;
-using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace OpcUa.Bench.Host.Tests;
+namespace OpcUa.Bench.Host.Tests.Signals.Sources.SampleSourceFactoryTests;
 
 /// <summary>Фабрика создаёт источники отсчётов по типу источника, его параметрам и сетке сигнала.</summary>
-public class SampleSourceTests
+public class GenerationTests
 {
     private static ISampleSource Create(SignalSourceDefinition definition)
     {
@@ -16,10 +14,6 @@ public class SampleSourceTests
 
         return new SampleSourceFactory().Create(signal);
     }
-
-    [Fact]
-    public void BatchElementContainsNoManagedReferences() =>
-        Assert.False(RuntimeHelpers.IsReferenceOrContainsReferences<SignalSample>());
 
     [Fact]
     public void ManualSourcePreservesBooleanAndDoubleSamples()
@@ -42,19 +36,6 @@ public class SampleSourceTests
         samples[0] = SignalValue.From(99);
         Assert.Equal(0, source.GetValue(8).AsInt32());
         Assert.Equal(7, source.GetValue(long.MaxValue).AsInt32());
-    }
-
-    [Fact]
-    public void SignalValuesRetainTypeAndPrecision()
-    {
-        Assert.Equal(int.MinValue, SignalValue.From(int.MinValue).AsInt32());
-        Assert.Equal(int.MaxValue, SignalValue.From(int.MaxValue).AsInt32());
-        Assert.True(SignalValue.From(true).AsBoolean());
-        Assert.False(SignalValue.From(false).AsBoolean());
-        Assert.Equal(Math.PI, SignalValue.From(Math.PI).AsDouble());
-        Assert.Throws<InvalidOperationException>(() => SignalValue.From(1).AsBoolean());
-        Assert.Throws<InvalidOperationException>(() => SignalValue.From(false).AsInt32());
-        Assert.Throws<InvalidOperationException>(() => SignalValue.From(0).AsDouble());
     }
 
     [Fact]
@@ -100,10 +81,4 @@ public class SampleSourceTests
         var source = Create(new ConstantSourceDefinition(42));
         Assert.Equal(42d, source.GetValue(long.MaxValue).AsDouble());
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(9)]
-    public void RejectsInvalidCycles(int cycles) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => new SineSourceDefinition(1, 0, cycles));
 }
