@@ -2,7 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.SignalSchedulerTests;
 
 /// <summary>
 /// Проверяет, как планировщик обрабатывает отмену изменений назначений получателей через SetSignalsAsync.

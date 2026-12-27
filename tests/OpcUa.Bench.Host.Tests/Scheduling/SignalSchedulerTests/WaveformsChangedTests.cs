@@ -3,7 +3,7 @@ using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.SignalSchedulerTests;
 
 /// <summary>
 /// Проверяет реакцию планировщика на событие WaveformsChanged каталога.
@@ -16,7 +16,7 @@ namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
 /// При освобождении планировщик снимает подписку на событие каталога.
 /// После обработки события планировщик освобождает снимок изменений.
 /// </summary>
-public sealed class WaveformsChangedTest : SchedulerTestBase
+public sealed class WaveformsChangedTests : SchedulerTestBase
 {
     /// <summary>Планировщик запрашивает из снимка изменения только активные сигналы одним вызовом.</summary>
     [Fact]

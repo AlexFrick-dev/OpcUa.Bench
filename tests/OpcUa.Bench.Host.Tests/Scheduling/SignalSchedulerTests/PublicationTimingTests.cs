@@ -3,7 +3,7 @@ using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.SignalSchedulerTests;
 
 /// <summary>
 /// Проверяет сроки, фазу и состав пачек при публикации сигналов с разными интервалами передачи.

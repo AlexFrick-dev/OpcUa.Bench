@@ -4,7 +4,7 @@ using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 using OpcUa.Bench.Host.Storage;
 
-namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.SignalSchedulerTests;
 
 /// <summary>
 /// Для каждого отсчёта сигнала планировщик вычисляет одно значение и передаёт его всем получателям.

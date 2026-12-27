@@ -3,7 +3,7 @@ using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals;
 using OpcUa.Bench.Host.Signals.Sources;
 
-namespace OpcUa.Bench.Host.Tests.SignalSchedulerTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.SignalSchedulerTests;
 
 /// <summary>
 /// При назначении сигнала по ID планировщик публикует первую пачку по настройкам из каталога.
