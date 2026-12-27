@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 
-namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.PublicationTimerTests;
 
 /// <summary>
 /// Dispose отменяет ожидание и освобождает ресурсы таймера. Повторный вызов безопасен.

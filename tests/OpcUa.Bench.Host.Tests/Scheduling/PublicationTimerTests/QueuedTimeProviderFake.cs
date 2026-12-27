@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 
-namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.PublicationTimerTests;
 
 /// <summary>Ставит вызовы обработчиков в очередь, чтобы тест мог выполнить их после изменения срока.</summary>
 internal sealed class QueuedTimeProviderFake : FakeTimeProvider

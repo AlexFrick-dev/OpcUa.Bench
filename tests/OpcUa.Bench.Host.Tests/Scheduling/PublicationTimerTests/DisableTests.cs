@@ -2,7 +2,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Time.Testing;
 using OpcUa.Bench.Host.Scheduling;
 
-namespace OpcUa.Bench.Host.Tests.PublicationTimerTests;
+namespace OpcUa.Bench.Host.Tests.Scheduling.PublicationTimerTests;
 
 /// <summary>
 /// Disable отменяет ожидание. Повторное отключение безопасно.
