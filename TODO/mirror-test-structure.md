@@ -27,25 +27,23 @@
 - Сохранить существующее поведение тестов.
 - Зеркалировать каталоги и namespace исходного проекта (`Scheduling`, `Signals`, `Signals/Sources`, `OpcUa`, `Storage`), чтобы расположение тестов повторяло расположение тестируемых классов.
 - Менять только папки, namespace и имена тестовых классов, как согласовал Алекс; XML-резюме, комментарии перед тестами и имена тестовых двойников не входят в объём этого пункта.
+- Разделить `SignalDefinitionTests` между `SignalName`, `SignalGrid`, `SignalDefinition` и `ManualSourceDefinition`.
+- Разделить `SampleSourceTests` между `SampleSourceFactory`, `SignalValue`, `SignalSample` и `PeriodicSourceDefinition`. Отнести `RejectsInvalidCycles` к `PeriodicSourceDefinition`, где проверяется ограничение числа циклов.
+- Перенести `UtcCorrectionDoesNotMoveThePublicationClock` из группы `SignalSchedule` в группу `PublicationClock`.
+- Разделить тесты `SqliteConfigurationStore` на `SignalStorageTests`, `ServerSelectionTests` и `ServerValidationTests`; тесты `OpcUaServerController` — на `FaultHandlingTests` и `LifecycleTests`.
+- В тестовой ветке после ребейза нет `ServerPublicationsTests`: соответствующий класс удалён в основной ветке.
+- Обновить относительные ссылки в `SignalSchedulerTests.md` при переносе группы планировщика.
 
 ### Открытые вопросы
 
-- Согласовать точное разбиение смешанных тестовых классов: `SignalDefinitionTests`, `SampleSourceTests` и тест UTC-коррекции в `SignalScheduleTests`.
-- Уточнить целевую группу теста `RejectsInvalidCycles` из `SampleSourceTests`: проверяется ограничение конструктора `PeriodicSourceDefinition`, а создаётся `SineSourceDefinition`.
-- При переносе группы планировщика обновить относительные ссылки в `tests/OpcUa.Bench.Host.Tests/SignalSchedulerTests.md`.
-
-Предложенная карта разбиения:
-
-- `SignalDefinitionTests`: проверки парсинга имени → `SignalName`; сетки → `SignalGrid`; интервала и покрытия периода → `SignalDefinition`; типов/шага/интерполяции точек → `ManualSourceDefinition`.
-- `SampleSourceTests`: генерация отсчётов → `SampleSourceFactory`; преобразования типов → `SignalValue`; layout `SignalSample` → `SignalSample`; диапазон числа циклов → `PeriodicSourceDefinition`. `ManualInterpolationTests` также относится к `SampleSourceFactory`.
-- `SignalScheduleTests`: тест `UtcCorrectionDoesNotMoveThePublicationClock` → `PublicationClock`; остальные тесты остаются с `SignalSchedule`.
+Пока нет.
 
 ## Пункты
 
 - [ ] Повторить структуру папок и классов в тестовом проекте.
   - Результат для приёмки: структура тестов отражает организацию тестируемых классов и соответствует правилам именования тестовых папок, пространств имён и классов.
-  - Состояние: изучены состав тестового проекта, namespace и проверяемые классы. Согласованы зеркалирование каталогов исходников и ограничение только структурой и именами. Предложенная карта смешанных тестов записана; реализация не начата, ожидается её подтверждение.
+  - Состояние: Алекс дал команду начать реализацию и разнести изменения по компактным логическим коммитам. Реализация выполняется группами; пункт остаётся незавершённым до приёмки.
 
 ## Проверка и завершение
 
-Проверки согласовать после обсуждения конкретного объёма изменений. На паузе: изучены исходники и тесты для составления карты соответствия; проверки не запускались. Продолжить с согласования карты разбиения выше.
+Проверки: пока не запускались. Вести изменения отдельными логическими коммитами; перед приёмкой сверить пути, namespace, имена тестовых классов и чистоту рабочей копии.
