@@ -28,7 +28,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
         var interval = TimeSpan.FromMilliseconds(60);
         var waveform = new SignalWaveform(Guid.NewGuid(), new SignalGrid(interval, step),
             new ConstantSourceDefinition(12.5), interval);
-        var catalogStub = new SignalCatalogStub(waveform);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform);
         var sinkMock = new SampleBatchSinkMock(timeFake);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
             catalogStub);
@@ -51,7 +51,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
         var timeFake = new FakeTimeProvider();
         var a = CreateWaveform();
         var b = CreateWaveform();
-        var catalogStub = new SignalCatalogStub(a, b);
+        var catalogStub = new SignalCatalogSchedulerStub(a, b);
         var sinkMock = new SampleBatchSinkMock(timeFake);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
             catalogStub);
@@ -71,7 +71,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
         var a = CreateWaveform();
         var b = CreateWaveform();
         var c = CreateWaveform();
-        var catalogStub = new SignalCatalogStub(a, b, c);
+        var catalogStub = new SignalCatalogSchedulerStub(a, b, c);
         var firstSinkMock = new SampleBatchSinkMock(timeFake);
         var secondSinkMock = new SampleBatchSinkMock(timeFake);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
@@ -102,7 +102,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
         var b = CreateWaveform();
         var c = CreateWaveform();
         var probe = CreateWaveform(110);
-        var catalogStub = new SignalCatalogStub(a, b, c, probe);
+        var catalogStub = new SignalCatalogSchedulerStub(a, b, c, probe);
         var firstSinkMock = new SampleBatchSinkMock(timeFake);
         var secondSinkMock = new SampleBatchSinkMock(timeFake);
         var probeSinkMock = new SampleBatchSinkMock(timeFake);
@@ -134,7 +134,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
         var a = CreateWaveform();
         var b = CreateWaveform();
         var probe = CreateWaveform(60);
-        var catalogStub = new SignalCatalogStub(a, b, probe);
+        var catalogStub = new SignalCatalogSchedulerStub(a, b, probe);
         var sinkMock = new SampleBatchSinkMock(timeFake);
         var probeSinkMock = new SampleBatchSinkMock(timeFake);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
@@ -161,7 +161,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
         var b = CreateWaveform();
         var c = CreateWaveform();
         var probe = CreateWaveform(110);
-        var catalogStub = new SignalCatalogStub(a, b, c, probe);
+        var catalogStub = new SignalCatalogSchedulerStub(a, b, c, probe);
         var sinkMock = new SampleBatchSinkMock(timeFake);
         var probeSinkMock = new SampleBatchSinkMock(timeFake);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
@@ -195,7 +195,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
         var b = CreateWaveform();
         var c = CreateWaveform();
         var probe = CreateWaveform(60);
-        var catalogStub = new SignalCatalogStub(a, b, c, probe);
+        var catalogStub = new SignalCatalogSchedulerStub(a, b, c, probe);
         var sinkMock = new SampleBatchSinkMock(timeFake);
         var probeSinkMock = new SampleBatchSinkMock(timeFake);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
@@ -223,7 +223,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
         var timeFake = new FakeTimeProvider();
         var start = timeFake.GetUtcNow();
         var waveform = CreateWaveform();
-        var catalogStub = new SignalCatalogStub(waveform);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform);
         var sinkMock = new SampleBatchSinkMock(timeFake);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
             catalogStub);
@@ -253,7 +253,7 @@ public sealed class SetSignalsTests : SchedulerTestBase
         var timeFake = new FakeTimeProvider();
         using var allowSubmitToReturn = new ManualResetEventSlim();
         var waveform = CreateWaveform();
-        var catalogStub = new SignalCatalogStub(waveform);
+        var catalogStub = new SignalCatalogSchedulerStub(waveform);
         var sinkMock = new SampleBatchSinkMock(timeFake, allowSubmitToReturn);
         await using var scheduler = new SignalScheduler(new SampleSourceFactory(), new PublicationClock(timeFake),
             catalogStub);
@@ -297,33 +297,4 @@ public sealed class SetSignalsTests : SchedulerTestBase
         Assert.Equal(12.5, sample.Value.AsDouble());
     }
 
-    private sealed class SignalCatalogStub(params SignalWaveform[] waveforms) : ISignalCatalog
-    {
-        public IReadOnlyList<SignalWaveform> Waveforms { get; set; } = waveforms;
-
-        public event Action<IWaveformChangeSet>? WaveformsChanged
-        {
-            add { }
-            remove { }
-        }
-
-        public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
-            IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SignalWaveform>>(Waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray());
-
-        public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<SignalDefinition>> ResolveAsync(SignalSelection selection,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task SaveAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task SaveAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task DeleteAsync(Guid signalId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
 }

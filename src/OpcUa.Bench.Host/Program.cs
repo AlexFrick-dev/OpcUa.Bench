@@ -17,7 +17,6 @@ builder.Services.AddSingleton(timeProvider);
 builder.Services.AddSingleton(publicationClock);
 builder.Services.AddSingleton<ISampleSourceFactory, SampleSourceFactory>();
 builder.Services.AddSingleton<ISignalScheduler, SignalScheduler>();
-builder.Services.AddSingleton<ServerPublications>();
 builder.Services.AddSingleton<ServerFaultChannel>();
 
 var app = builder.Build();

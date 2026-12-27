@@ -8,14 +8,31 @@ namespace OpcUa.Bench.Host.OpcUa;
 /// Один контроллер на конфигурацию, в том числе между перезапусками.
 /// Менеджер передаёт сюда токен остановки хоста, независимый от HTTP-запроса.
 /// </summary>
-public sealed class OpcUaServerController(Guid serverId, ISignalCatalog catalog, IOpcUaServerFactory factory,
-    ServerPublications publications, ServerFaultChannel faults, TimeProvider timeProvider)
+public sealed class OpcUaServerController
 {
+    private readonly Guid serverId;
+    private readonly ISignalCatalog catalog;
+    private readonly IOpcUaServerFactory factory;
+    private readonly ISignalScheduler scheduler;
+    private readonly ServerFaultChannel faults;
+    private readonly TimeProvider timeProvider;
     private readonly SemaphoreSlim gate = new(1, 1);
-    private volatile OpcUaServerStatus status = new(serverId, OpcUaServerState.Stopped, null, null);
+    private volatile OpcUaServerStatus status;
     private IOpcUaServerInstance? server;
     private ISampleBatchSink? activeSink;
     private bool deleted;
+
+    public OpcUaServerController(Guid serverId, ISignalCatalog catalog, IOpcUaServerFactory factory,
+        ISignalScheduler scheduler, ServerFaultChannel faults, TimeProvider timeProvider)
+    {
+        this.serverId = serverId;
+        this.catalog = catalog;
+        this.factory = factory;
+        this.scheduler = scheduler;
+        this.faults = faults;
+        this.timeProvider = timeProvider;
+        status = new(serverId, OpcUaServerState.Stopped, null, null);
+    }
 
     public OpcUaServerStatus Status => status;
 
@@ -42,7 +59,7 @@ public sealed class OpcUaServerController(Guid serverId, ISignalCatalog catalog,
                 var signals = await catalog.ResolveAsync(configuration.Selection, stoppingToken);
                 server = await factory.StartAsync(configuration, signals, stoppingToken);
                 var sink = faults.Observe(serverId, instanceId, server);
-                await publications.SetSignalsAsync(sink, signals, stoppingToken);
+                await SetSignalsAsync(sink, signals, stoppingToken);
                 activeSink = sink;
                 status = status with { State = OpcUaServerState.Running, StartedAt = timeProvider.GetUtcNow() };
             }
@@ -112,7 +129,7 @@ public sealed class OpcUaServerController(Guid serverId, ISignalCatalog catalog,
             // Сначала дожидаемся возврата из всех текущих Submit, затем освобождаем ноды.
             if (activeSink is not null)
             {
-                await publications.SetSignalsAsync(activeSink, [], CancellationToken.None);
+                await SetSignalsAsync(activeSink, [], CancellationToken.None);
                 activeSink = null;
             }
             if (server is not null)
@@ -131,4 +148,8 @@ public sealed class OpcUaServerController(Guid serverId, ISignalCatalog catalog,
             ? new(serverId, OpcUaServerState.Stopped, null, null)
             : status with { State = OpcUaServerState.Faulted, Error = fault.Message };
     }
+
+    private Task SetSignalsAsync(ISampleBatchSink sink, IReadOnlyList<SignalDefinition> signals,
+        CancellationToken cancellationToken) =>
+        scheduler.SetSignalsAsync(sink, signals.Select(signal => signal.Id).ToArray(), cancellationToken);
 }

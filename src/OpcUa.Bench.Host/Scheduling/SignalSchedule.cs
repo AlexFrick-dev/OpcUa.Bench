@@ -44,9 +44,6 @@ public sealed class SignalSchedule
         intervals = current.intervals;
     }
 
-    internal SignalSchedule WithDefinition(SignalDefinition updated, ISampleSourceFactory sources, TimeSpan receivedAt)
-        => WithWaveform(updated.ToWaveform(), receivedAt, () => sources.Create(updated));
-
     internal SignalSchedule WithWaveform(SignalWaveform updated, ISampleSourceFactory sources, TimeSpan receivedAt)
         => WithWaveform(updated, receivedAt, () => sources.Create(updated));
 

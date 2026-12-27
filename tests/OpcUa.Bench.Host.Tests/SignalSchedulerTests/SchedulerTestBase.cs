@@ -20,6 +20,9 @@ public abstract class SchedulerTestBase
     private protected SignalDefinition CreateSecondSignal(TimeSpan submitInterval, SignalSourceDefinition? source = null) =>
         new(Guid.NewGuid(), SignalName.Parse("Напряжение"), signal.Grid, submitInterval, source ?? signal.Source);
 
+    private protected static SignalWaveform CreateWaveformFromDefinition(SignalDefinition signal) =>
+        new(signal.Id, signal.Grid, signal.Source, signal.SubmitInterval);
+
     private protected async Task AssertSecondWindowPublishedAsync(DateTimeOffset start, IEnumerable<SampleBatchSinkMock> sinkMocks)
     {
         foreach (var sinkMock in sinkMocks)
@@ -41,6 +44,37 @@ public abstract class SchedulerTestBase
             Assert.Equal(start.AddMilliseconds(sampleIndex * SampleStepMs), samples[i].SourceTimestamp);
             Assert.Equal(sampleIndex + valueOffset, samples[i].Value.AsDouble(), 8);
         }
+    }
+
+    private protected sealed class SignalCatalogSchedulerStub(params SignalWaveform[] waveforms) : ISignalCatalog
+    {
+        public IReadOnlyList<SignalWaveform> Waveforms { get; set; } = waveforms;
+
+        public event Action<IWaveformChangeSet>? WaveformsChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
+            IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<SignalWaveform>>(
+                Waveforms.Where(waveform => signalIds.Contains(waveform.SignalId)).ToArray());
+
+        public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<SignalDefinition>> ResolveAsync(
+            SignalSelection selection, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task SaveAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task SaveAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task DeleteAsync(Guid signalId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private protected sealed class SampleSourceFactorySpy(Guid? failOnCreateFor = null,
@@ -67,11 +101,16 @@ public abstract class SchedulerTestBase
 
         public ISampleSource Create(SignalWaveform waveform)
         {
-            if (onCreateWaveform is null)
-                throw new NotSupportedException();
+            onCreateWaveform?.Invoke(waveform);
+            if (waveform.SignalId == failOnCreateFor)
+            {
+                CreateCalls.Add((waveform.SignalId, null));
+                throw new InvalidOperationException("Ошибка создания источника сигнала.");
+            }
 
-            onCreateWaveform(waveform);
-            return factory.Create(waveform);
+            var sourceSpy = new SampleSourceSpy(factory.Create(waveform));
+            CreateCalls.Add((waveform.SignalId, sourceSpy));
+            return sourceSpy;
         }
 
         public IEnumerable<long> GetValueCallsFor(Guid signalId) =>
