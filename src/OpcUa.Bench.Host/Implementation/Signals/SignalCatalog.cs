@@ -4,16 +4,22 @@ using OpcUa.Bench.Host.Storage;
 
 namespace OpcUa.Bench.Host.Signals;
 
-public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
+public sealed partial class SignalCatalog : ISignalCatalog
 {
+    private readonly IConfigurationStore store;
     private readonly SemaphoreSlim writeGate = new(1, 1);
 
     public event Action<IWaveformChangeSet>? WaveformsChanged;
 
-    public Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
+    public partial SignalCatalog(IConfigurationStore store)
+    {
+        this.store = store;
+    }
+
+    public partial Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken) =>
         store.LoadSignalsAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
+    public async partial Task<IReadOnlyList<SignalWaveform>> GetWaveformsAsync(
         IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken)
     {
         var ids = signalIds.ToHashSet();
@@ -21,17 +27,17 @@ public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
         return signals.Where(signal => ids.Contains(signal.Id)).Select(signal => signal.ToWaveform()).ToImmutableArray();
     }
 
-    public async Task<IReadOnlyList<SignalDefinition>> ResolveAsync(
+    public async partial Task<IReadOnlyList<SignalDefinition>> ResolveAsync(
         SignalSelection selection, CancellationToken cancellationToken)
     {
         var signals = await GetAllAsync(cancellationToken);
         return signals.Where(selection.Includes).ToImmutableArray();
     }
 
-    public Task SaveAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
+    public partial Task SaveAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
         SaveAsync([signal], cancellationToken);
 
-    public async Task SaveAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken)
+    public async partial Task SaveAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken)
     {
         var batch = signals.ToImmutableArray();
         await writeGate.WaitAsync(cancellationToken);
@@ -49,7 +55,7 @@ public sealed class SignalCatalog(IConfigurationStore store) : ISignalCatalog
         }
     }
 
-    public async Task DeleteAsync(Guid signalId, CancellationToken cancellationToken)
+    public async partial Task DeleteAsync(Guid signalId, CancellationToken cancellationToken)
     {
         await writeGate.WaitAsync(cancellationToken);
         try
