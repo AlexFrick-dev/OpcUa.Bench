@@ -4,12 +4,18 @@ using OpcUa.Bench.Host.Storage;
 
 namespace OpcUa.Bench.Host.Signals;
 
-public sealed partial class SignalCatalog : ISignalCatalog
+public sealed partial class SignalCatalog
 {
     private readonly IConfigurationStore store;
     private readonly SemaphoreSlim writeGate = new(1, 1);
 
-    public event Action<IWaveformChangeSet>? WaveformsChanged;
+    private event Action<IWaveformChangeSet>? waveformsChanged;
+
+    public partial event Action<IWaveformChangeSet>? WaveformsChanged
+    {
+        add => waveformsChanged += value;
+        remove => waveformsChanged -= value;
+    }
 
     public partial SignalCatalog(IConfigurationStore store)
     {
@@ -70,7 +76,7 @@ public sealed partial class SignalCatalog : ISignalCatalog
 
     private void NotifyWaveformsChanged(IWaveformChangeSet changes)
     {
-        var handlers = WaveformsChanged;
+        var handlers = waveformsChanged;
         if (handlers is null)
             return;
 

@@ -1,6 +1,6 @@
 namespace OpcUa.Bench.Host.Signals.Sources;
 
-public abstract partial record PeriodicSourceDefinition : SignalSourceDefinition
+public abstract partial record PeriodicSourceDefinition
 {
     private readonly double amplitude;
     private readonly double offset;

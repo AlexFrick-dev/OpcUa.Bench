@@ -1,6 +1,6 @@
 namespace OpcUa.Bench.Host.Signals.Sources;
 
-public sealed partial class SampleSourceFactory : ISampleSourceFactory
+public sealed partial class SampleSourceFactory
 {
     public partial ISampleSource Create(SignalDefinition signal) => Create(signal.Source, signal.Grid);
 

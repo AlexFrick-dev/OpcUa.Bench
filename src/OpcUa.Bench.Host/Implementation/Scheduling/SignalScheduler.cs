@@ -5,7 +5,7 @@ using OpcUa.Bench.Host.Signals.Sources;
 
 namespace OpcUa.Bench.Host.Scheduling;
 
-public sealed partial class SignalScheduler : ISignalScheduler, IAsyncDisposable
+public sealed partial class SignalScheduler
 {
     private delegate ValueTask<Dictionary<Guid, ScheduledPublication>> PrepareChange(
         TimeSpan receivedAt, CancellationToken cancellationToken);

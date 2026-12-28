@@ -5,7 +5,7 @@ using OpcUa.Bench.Host.Signals;
 
 namespace OpcUa.Bench.Host.Storage;
 
-public sealed partial class SqliteConfigurationStore : IConfigurationStore
+public sealed partial class SqliteConfigurationStore
 {
     private readonly string databasePath;
     private readonly string connectionString;

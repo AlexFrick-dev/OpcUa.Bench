@@ -13,7 +13,7 @@ OpcUa.Bench — стенд для испытания OPC UA-клиентов н�
 
 ## Анализатор контрактов
 
-Проект хоста подключает `AlexFrick.ContractAnalyzer` версии `0.2.0` для проверки правил CT001–CT005. Публичные объявления находятся в `src/OpcUa.Bench.Host/Contracts`, реализации — в `src/OpcUa.Bench.Host/Implementation`. Доменные подпапки и пространства имён в этих каталогах совпадают.
+Проект хоста подключает `AlexFrick.ContractAnalyzer` версии `0.3.0` для проверки правил CT001–CT007. Публичные объявления находятся в `src/OpcUa.Bench.Host/Contracts`, реализации — в `src/OpcUa.Bench.Host/Implementation`. Доменные подпапки и пространства имён в этих каталогах совпадают.
 
 Корневой `NuGet.Config` добавляет опубликованный feed анализатора `https://alexfrick-dev.github.io/contract-analyzer/index.json` под именем `contracts`, сохраняя `nuget.org` для остальных пакетов. Сопоставление источников направляет `AlexFrick.ContractAnalyzer` только в `contracts`, прочие пакеты — в `nuget.org`. Ссылка на пакет задана только в `OpcUa.Bench.Host.csproj` с `PrivateAssets="all"`.
 

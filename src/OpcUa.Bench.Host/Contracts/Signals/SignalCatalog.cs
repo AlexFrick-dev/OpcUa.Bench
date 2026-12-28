@@ -4,6 +4,8 @@ namespace OpcUa.Bench.Host.Signals;
 
 public sealed partial class SignalCatalog : ISignalCatalog
 {
+    public partial event Action<IWaveformChangeSet>? WaveformsChanged;
+
     public partial SignalCatalog(IConfigurationStore store);
 
     public partial Task<IReadOnlyList<SignalDefinition>> GetAllAsync(CancellationToken cancellationToken);

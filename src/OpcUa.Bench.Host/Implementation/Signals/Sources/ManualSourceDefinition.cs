@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace OpcUa.Bench.Host.Signals.Sources;
 
-public sealed partial record ManualSourceDefinition : SignalSourceDefinition
+public sealed partial record ManualSourceDefinition
 {
     private readonly TimeSpan pointStep;
     private readonly ImmutableArray<SignalValue> points;

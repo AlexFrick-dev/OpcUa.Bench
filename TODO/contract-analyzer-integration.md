@@ -126,7 +126,7 @@ SignalSourceJson остаётся внутренним типом Implementation
 
 Проверены 9 коммитов ветки `contract-analyzer-integration` от `master` (`20108cf`) до `3acc1bf`.
 
-**Блокирующих замечаний нет.** Пункт 1 исправлен. До слияния рекомендую закрыть пункты 2 и 7.
+**Блокирующих замечаний нет.** Пункты 1 и 2 исправлены. До слияния рекомендую закрыть пункт 7.
 
 ### 1. Повторный boxing при чтении WaveformChangeSet.SignalIds
 
@@ -142,10 +142,12 @@ SignalSourceJson остаётся внутренним типом Implementation
 
 `28f66e6`
 
-- Событие [SignalCatalog.WaveformsChanged](../src/OpcUa.Bench.Host/Implementation/Signals/SignalCatalog.cs#L12) объявлено в реализации класса и в [ISignalCatalog](../src/OpcUa.Bench.Host/Contracts/Signals/ISignalCatalog.cs#L6). В [контрактной части класса](../src/OpcUa.Bench.Host/Contracts/Signals/SignalCatalog.cs#L5) его нет. Версия 0.2.0 анализатора события не проверяет.
-- Связь [WaveformChangeSet](../src/OpcUa.Bench.Host/Contracts/Signals/WaveformChangeSet.cs#L3) с `IWaveformChangeSet` указана только в [реализации](../src/OpcUa.Bench.Host/Implementation/Signals/WaveformChangeSet.cs#L5).
+**Исправлено.** После обновления `AlexFrick.ContractAnalyzer` до `0.3.0` анализатор выявил одно нарушение CT006 и восемь нарушений CT007.
 
-**Предложение.** Перенести объявление события и указание реализуемого интерфейса в контрактные части классов. Тогда оба факта будут видны при чтении `Contracts`.
+- **CT006.** Событие [SignalCatalog.WaveformsChanged](../src/OpcUa.Bench.Host/Contracts/Signals/SignalCatalog.cs#L7) объявлено в `Contracts` как `partial event`. В [реализации](../src/OpcUa.Bench.Host/Implementation/Signals/SignalCatalog.cs#L12-L18) аксессоры `add` и `remove` передают подписки приватному событию.
+- **CT007.** Объявление `IWaveformChangeSet` перенесено в [контракт WaveformChangeSet](../src/OpcUa.Bench.Host/Contracts/Signals/WaveformChangeSet.cs#L3). У семи других публичных типов удалены дублирующие списки базовых типов из `Implementation`.
+
+**Проверка.** Полная сборка Release с анализатором прошла без ошибок и предупреждений. Прошли все 180 тестов. Отдельно на `SignalCatalog` с SQLite проверены отписка через класс и интерфейс, а также вызов следующего подписчика после исключения в предыдущем обработчике.
 
 ### 3. Приватные вложенные типы в Contracts
 
@@ -204,3 +206,7 @@ CT001–CT005 это разрешают. В случае `ManualSourceDefinition
 - Пакет анализатора присутствует только в зависимостях сборки хоста. В зависимостях тестового проекта и в `OpcUa.Bench.Host.deps.json` он отсутствует.
 - `git diff --check master...HEAD` прошёл без замечаний.
 - Использовался локальный кеш NuGet. Доступность опубликованного источника с пустым кешем не проверялась.
+
+## Журнал изменений
+
+- 2026-12-28 — fix(analyzers): обновить ContractAnalyzer до 0.3.0 и устранить нарушения CT006 и CT007

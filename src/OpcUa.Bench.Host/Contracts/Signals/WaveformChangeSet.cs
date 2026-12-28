@@ -1,6 +1,6 @@
 namespace OpcUa.Bench.Host.Signals;
 
-public sealed partial class WaveformChangeSet
+public sealed partial class WaveformChangeSet : IWaveformChangeSet
 {
     public partial WaveformChangeSet(IReadOnlyList<SignalWaveform> waveforms);
     public partial IReadOnlyList<Guid> SignalIds { get; }

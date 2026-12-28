@@ -1,7 +1,7 @@
 namespace OpcUa.Bench.Host.Scheduling;
 
 /// <summary>Однократный таймер на общей шкале времени публикации.</summary>
-public sealed partial class PublicationTimer : IDisposable
+public sealed partial class PublicationTimer
 {
     private readonly PublicationClock clock;
     private readonly Action callback;
