@@ -5,12 +5,12 @@ using OpcUa.Bench.Host.Signals;
 
 namespace OpcUa.Bench.Host.Storage;
 
-public sealed class SqliteConfigurationStore : IConfigurationStore
+public sealed partial class SqliteConfigurationStore : IConfigurationStore
 {
     private readonly string databasePath;
     private readonly string connectionString;
 
-    public SqliteConfigurationStore(string databasePath)
+    public partial SqliteConfigurationStore(string databasePath)
     {
         this.databasePath = Path.GetFullPath(databasePath);
         connectionString = new SqliteConnectionStringBuilder
@@ -21,7 +21,7 @@ public sealed class SqliteConfigurationStore : IConfigurationStore
         }.ToString();
     }
 
-    public void Initialize()
+    public partial void Initialize()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
         using var connection = OpenConnection();
@@ -59,7 +59,7 @@ public sealed class SqliteConfigurationStore : IConfigurationStore
         transaction.Commit();
     }
 
-    public async Task<IReadOnlyList<SignalDefinition>> LoadSignalsAsync(CancellationToken cancellationToken)
+    public async partial Task<IReadOnlyList<SignalDefinition>> LoadSignalsAsync(CancellationToken cancellationToken)
     {
         using var connection = OpenConnection(cancellationToken);
         using var command = connection.CreateCommand();
@@ -78,10 +78,10 @@ public sealed class SqliteConfigurationStore : IConfigurationStore
         return signals;
     }
 
-    public Task SaveSignalAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
+    public partial Task SaveSignalAsync(SignalDefinition signal, CancellationToken cancellationToken) =>
         SaveSignalsAsync([signal], cancellationToken);
 
-    public async Task SaveSignalsAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken)
+    public async partial Task SaveSignalsAsync(IReadOnlyList<SignalDefinition> signals, CancellationToken cancellationToken)
     {
         using var connection = OpenConnection(cancellationToken);
         using var transaction = connection.BeginTransaction();
@@ -120,10 +120,10 @@ public sealed class SqliteConfigurationStore : IConfigurationStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public Task DeleteSignalAsync(Guid signalId, CancellationToken cancellationToken) =>
+    public partial Task DeleteSignalAsync(Guid signalId, CancellationToken cancellationToken) =>
         DeleteAsync("DELETE FROM signals WHERE id = $id;", signalId, cancellationToken);
 
-    public async Task<IReadOnlyList<OpcUaServerConfiguration>> LoadServersAsync(CancellationToken cancellationToken)
+    public async partial Task<IReadOnlyList<OpcUaServerConfiguration>> LoadServersAsync(CancellationToken cancellationToken)
     {
         using var connection = OpenConnection(cancellationToken);
         using var command = connection.CreateCommand();
@@ -144,7 +144,7 @@ public sealed class SqliteConfigurationStore : IConfigurationStore
         return servers;
     }
 
-    public async Task SaveServerAsync(OpcUaServerConfiguration server, CancellationToken cancellationToken)
+    public async partial Task SaveServerAsync(OpcUaServerConfiguration server, CancellationToken cancellationToken)
     {
         using var connection = OpenConnection(cancellationToken);
         using var transaction = connection.BeginTransaction();
@@ -173,7 +173,7 @@ public sealed class SqliteConfigurationStore : IConfigurationStore
         transaction.Commit();
     }
 
-    public Task DeleteServerAsync(Guid serverId, CancellationToken cancellationToken) =>
+    public partial Task DeleteServerAsync(Guid serverId, CancellationToken cancellationToken) =>
         DeleteAsync("DELETE FROM servers WHERE id = $id;", serverId, cancellationToken);
 
     private async Task DeleteAsync(string sql, Guid id, CancellationToken cancellationToken)

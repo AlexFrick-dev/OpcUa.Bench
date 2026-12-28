@@ -5,7 +5,7 @@ using OpcUa.Bench.Host.Signals.Sources;
 
 namespace OpcUa.Bench.Host.Storage;
 
-internal static class SignalSourceJson
+internal static partial class SignalSourceJson
 {
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -13,9 +13,25 @@ internal static class SignalSourceJson
     };
 
     // Храним исходные точки в их типе, независимо от шага генерации сигнала.
-    private sealed record Manual<T>(long PointStepTicks, InterpolationMode Interpolation, T[] Points);
+    private sealed partial record Manual<T>
+    {
+        private readonly long pointStepTicks;
+        private readonly InterpolationMode interpolation;
+        private readonly T[] points;
 
-    public static (string Kind, string Json) Write(SignalSourceDefinition source) => source switch
+        public partial long PointStepTicks { get => pointStepTicks; }
+        public partial InterpolationMode Interpolation { get => interpolation; }
+        public partial T[] Points { get => points; }
+
+        public partial Manual(long pointStepTicks, InterpolationMode interpolation, T[] points)
+        {
+            this.pointStepTicks = pointStepTicks;
+            this.interpolation = interpolation;
+            this.points = points;
+        }
+    }
+
+    public static partial (string Kind, string Json) Write(SignalSourceDefinition source) => source switch
     {
         ConstantSourceDefinition constant => ("constant", JsonSerializer.Serialize(constant, Options)),
         SineSourceDefinition sine => ("sine", JsonSerializer.Serialize(sine, Options)),
@@ -30,7 +46,7 @@ internal static class SignalSourceJson
         _ => throw new NotSupportedException($"Неизвестный источник {source.GetType().Name}.")
     };
 
-    public static SignalSourceDefinition Read(string kind, string json) => kind switch
+    public static partial SignalSourceDefinition Read(string kind, string json) => kind switch
     {
         "constant" => Deserialize<ConstantSourceDefinition>(json),
         "sine" => Deserialize<SineSourceDefinition>(json),
