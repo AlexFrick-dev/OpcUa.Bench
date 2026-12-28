@@ -3,25 +3,35 @@ using OpcUa.Bench.Host.Scheduling;
 
 namespace OpcUa.Bench.Host.OpcUa;
 
-public sealed record ServerFault(Guid ServerId, Guid InstanceId, Exception Error);
-
 /// <summary>Общий канал отказов. Обработчик ошибок не выполняется в стеке Submit.</summary>
-public sealed class ServerFaultChannel
+public sealed partial class ServerFaultChannel
 {
     private readonly Channel<ServerFault> channel = Channel.CreateUnbounded<ServerFault>(
         new UnboundedChannelOptions { AllowSynchronousContinuations = false });
 
-    public ChannelReader<ServerFault> Reader => channel.Reader;
+    public partial ChannelReader<ServerFault> Reader => channel.Reader;
 
     internal ISampleBatchSink Observe(Guid serverId, Guid instanceId, IOpcUaServerInstance server) =>
         new Sink(serverId, instanceId, server, channel.Writer);
 
-    private sealed class Sink(Guid serverId, Guid instanceId, IOpcUaServerInstance server,
-        ChannelWriter<ServerFault> writer) : ISampleBatchSink
+    private sealed partial class Sink : ISampleBatchSink
     {
+        private readonly Guid serverId;
+        private readonly Guid instanceId;
+        private readonly IOpcUaServerInstance server;
+        private readonly ChannelWriter<ServerFault> writer;
         private int faulted;
 
-        public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples)
+        public partial Sink(Guid serverId, Guid instanceId, IOpcUaServerInstance server,
+            ChannelWriter<ServerFault> writer)
+        {
+            this.serverId = serverId;
+            this.instanceId = instanceId;
+            this.server = server;
+            this.writer = writer;
+        }
+
+        public partial void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples)
         {
             if (Volatile.Read(ref faulted) != 0)
                 return;

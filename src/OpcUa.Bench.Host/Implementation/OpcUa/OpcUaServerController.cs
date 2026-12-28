@@ -8,7 +8,7 @@ namespace OpcUa.Bench.Host.OpcUa;
 /// Один контроллер на конфигурацию, в том числе между перезапусками.
 /// Менеджер передаёт сюда токен остановки хоста, независимый от HTTP-запроса.
 /// </summary>
-public sealed class OpcUaServerController
+public sealed partial class OpcUaServerController
 {
     private readonly Guid serverId;
     private readonly ISignalCatalog catalog;
@@ -22,7 +22,7 @@ public sealed class OpcUaServerController
     private ISampleBatchSink? activeSink;
     private bool deleted;
 
-    public OpcUaServerController(Guid serverId, ISignalCatalog catalog, IOpcUaServerFactory factory,
+    public partial OpcUaServerController(Guid serverId, ISignalCatalog catalog, IOpcUaServerFactory factory,
         ISignalScheduler scheduler, ServerFaultChannel faults, TimeProvider timeProvider)
     {
         this.serverId = serverId;
@@ -34,9 +34,9 @@ public sealed class OpcUaServerController
         status = new(serverId, OpcUaServerState.Stopped, null, null);
     }
 
-    public OpcUaServerStatus Status => status;
+    public partial OpcUaServerStatus Status => status;
 
-    public async Task StartAsync(OpcUaServerConfiguration configuration, CancellationToken stoppingToken)
+    public async partial Task StartAsync(OpcUaServerConfiguration configuration, CancellationToken stoppingToken)
     {
         if (configuration.Id != serverId)
             throw new ArgumentException("Конфигурация относится к другому серверу.", nameof(configuration));
@@ -75,7 +75,7 @@ public sealed class OpcUaServerController
         }
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public async partial Task StopAsync(CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken);
         try
@@ -88,7 +88,7 @@ public sealed class OpcUaServerController
         }
     }
 
-    public async Task HandleFaultAsync(ServerFault fault, CancellationToken cancellationToken)
+    public async partial Task HandleFaultAsync(ServerFault fault, CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken);
         try
@@ -103,7 +103,7 @@ public sealed class OpcUaServerController
         }
     }
 
-    public async Task DeleteAsync(IConfigurationStore store, CancellationToken cancellationToken)
+    public async partial Task DeleteAsync(IConfigurationStore store, CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken);
         try
