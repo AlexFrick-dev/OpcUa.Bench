@@ -11,6 +11,20 @@ OpcUa.Bench — стенд для испытания OPC UA-клиентов н�
 - **React, TypeScript и Vite** — веб-интерфейс и его сборка.
 - **SQLite** — локальное хранение сигналов и конфигураций серверов.
 
+## Анализатор контрактов
+
+Проект хоста подключает `AlexFrick.ContractAnalyzer` версии `0.2.0` для проверки правил CT001–CT005. Публичные объявления находятся в `src/OpcUa.Bench.Host/Contracts`, реализации — в `src/OpcUa.Bench.Host/Implementation`. Доменные подпапки и пространства имён в этих каталогах совпадают.
+
+Корневой `NuGet.Config` добавляет опубликованный feed анализатора `https://alexfrick-dev.github.io/contract-analyzer/index.json` под именем `contracts`, сохраняя `nuget.org` для остальных пакетов. Сопоставление источников направляет `AlexFrick.ContractAnalyzer` только в `contracts`, прочие пакеты — в `nuget.org`. Ссылка на пакет задана только в `OpcUa.Bench.Host.csproj` с `PrivateAssets="all"`.
+
+Проверить интеграцию можно командами:
+
+```sh
+dotnet restore OpcUa.Bench.slnx
+dotnet build OpcUa.Bench.slnx
+dotnet test OpcUa.Bench.slnx
+```
+
 ## База конфигурации
 
 При первом запуске хост создаёт базу SQLite в `Data/opcua-bench.db` относительно корневого каталога хоста. При запуске через `dotnet run --project src/OpcUa.Bench.Host` файл находится в `src/OpcUa.Bench.Host/Data/`.
