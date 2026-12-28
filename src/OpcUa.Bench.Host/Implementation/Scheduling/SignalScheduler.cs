@@ -305,23 +305,12 @@ public sealed partial class SignalScheduler
         }
     }
 
-    private sealed partial record ScheduledPublication : ISampleBatchSink
+    private sealed record ScheduledPublication(SignalSchedule Schedule, ISampleBatchSink[] Sinks)
+        : ISampleBatchSink
     {
-        private SignalSchedule schedule = null!;
-        private ISampleBatchSink[] sinks = [];
-
-        public partial SignalSchedule Schedule { get => schedule; init => schedule = value; }
-        public partial ISampleBatchSink[] Sinks { get => sinks; init => sinks = value; }
-
-        public partial ScheduledPublication(SignalSchedule schedule, ISampleBatchSink[] sinks)
+        void ISampleBatchSink.Submit(Guid signalId, ReadOnlySpan<SignalSample> samples)
         {
-            this.schedule = schedule;
-            this.sinks = sinks;
-        }
-
-        public partial void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples)
-        {
-            foreach (var sink in sinks)
+            foreach (var sink in Sinks)
                 sink.Submit(signalId, samples);
         }
     }

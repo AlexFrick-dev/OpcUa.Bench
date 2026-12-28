@@ -13,23 +13,7 @@ internal static partial class SignalSourceJson
     };
 
     // Храним исходные точки в их типе, независимо от шага генерации сигнала.
-    private sealed partial record Manual<T>
-    {
-        private readonly long pointStepTicks;
-        private readonly InterpolationMode interpolation;
-        private readonly T[] points;
-
-        public partial long PointStepTicks { get => pointStepTicks; }
-        public partial InterpolationMode Interpolation { get => interpolation; }
-        public partial T[] Points { get => points; }
-
-        public partial Manual(long pointStepTicks, InterpolationMode interpolation, T[] points)
-        {
-            this.pointStepTicks = pointStepTicks;
-            this.interpolation = interpolation;
-            this.points = points;
-        }
-    }
+    private sealed record Manual<T>(long PointStepTicks, InterpolationMode Interpolation, T[] Points);
 
     public static partial (string Kind, string Json) Write(SignalSourceDefinition source) => source switch
     {

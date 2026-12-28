@@ -20,53 +20,28 @@ public sealed partial class SampleSourceFactory
         _ => throw new NotSupportedException($"Неизвестный источник {source.GetType().Name}.")
     };
 
-    private sealed partial class Direct : ISampleSource
+    private sealed class Direct(ManualSourceDefinition source) : ISampleSource
     {
-        private readonly ManualSourceDefinition source;
-
-        public partial Direct(ManualSourceDefinition source)
-        {
-            this.source = source;
-        }
-
-        public partial SignalValue GetValue(long sampleIndex) =>
+        SignalValue ISampleSource.GetValue(long sampleIndex) =>
             source.Points[(int)(sampleIndex % source.Points.Length)];
     }
 
-    private sealed partial class Previous : ISampleSource
+    private sealed class Previous(ManualSourceDefinition source, SignalGrid grid) : ISampleSource
     {
-        private readonly ManualSourceDefinition source;
-        private readonly SignalGrid grid;
-        private readonly long sampleCount;
+        private readonly long sampleCount = grid.SampleCount;
 
-        public partial Previous(ManualSourceDefinition source, SignalGrid grid)
-        {
-            this.source = source;
-            this.grid = grid;
-            sampleCount = grid.SampleCount;
-        }
-
-        public partial SignalValue GetValue(long sampleIndex)
+        SignalValue ISampleSource.GetValue(long sampleIndex)
         {
             long ticks = (sampleIndex % sampleCount) * grid.SampleStep.Ticks;
             return source.Points[(int)(ticks / source.PointStep.Ticks)];
         }
     }
 
-    private sealed partial class Linear : ISampleSource
+    private sealed class Linear(ManualSourceDefinition source, SignalGrid grid) : ISampleSource
     {
-        private readonly ManualSourceDefinition source;
-        private readonly SignalGrid grid;
-        private readonly long sampleCount;
+        private readonly long sampleCount = grid.SampleCount;
 
-        public partial Linear(ManualSourceDefinition source, SignalGrid grid)
-        {
-            this.source = source;
-            this.grid = grid;
-            sampleCount = grid.SampleCount;
-        }
-
-        public partial SignalValue GetValue(long sampleIndex)
+        SignalValue ISampleSource.GetValue(long sampleIndex)
         {
             long ticks = (sampleIndex % sampleCount) * grid.SampleStep.Ticks;
             int left = (int)Math.DivRem(ticks, source.PointStep.Ticks, out long remainder);
@@ -82,49 +57,24 @@ public sealed partial class SampleSourceFactory
         }
     }
 
-    private sealed partial class Constant : ISampleSource
+    private sealed class Constant(SignalValue value) : ISampleSource
     {
-        private readonly SignalValue value;
-
-        public partial Constant(SignalValue value)
-        {
-            this.value = value;
-        }
-
-        public partial SignalValue GetValue(long sampleIndex) => value;
+        SignalValue ISampleSource.GetValue(long sampleIndex) => value;
     }
 
-    private sealed partial class Sine : ISampleSource
+    private sealed class Sine(SineSourceDefinition source, long count) : ISampleSource
     {
-        private readonly SineSourceDefinition source;
-        private readonly long count;
-        private readonly double radiansPerSample;
+        private readonly double radiansPerSample = Math.Tau * source.Cycles / count;
 
-        public partial Sine(SineSourceDefinition source, long count)
-        {
-            this.source = source;
-            this.count = count;
-            radiansPerSample = Math.Tau * source.Cycles / count;
-        }
-
-        public partial SignalValue GetValue(long sampleIndex) =>
+        SignalValue ISampleSource.GetValue(long sampleIndex) =>
             SignalValue.From(source.Offset + source.Amplitude * Math.Sin((sampleIndex % count) * radiansPerSample));
     }
 
-    private sealed partial class Saw : ISampleSource
+    private sealed class Saw(SawSourceDefinition source, long count) : ISampleSource
     {
-        private readonly SawSourceDefinition source;
-        private readonly long count;
-        private readonly double amplitude;
+        private readonly double amplitude = source.Descending ? -source.Amplitude : source.Amplitude;
 
-        public partial Saw(SawSourceDefinition source, long count)
-        {
-            this.source = source;
-            this.count = count;
-            amplitude = source.Descending ? -source.Amplitude : source.Amplitude;
-        }
-
-        public partial SignalValue GetValue(long sampleIndex)
+        SignalValue ISampleSource.GetValue(long sampleIndex)
         {
             double phase = (sampleIndex % count) * (double)source.Cycles % count / count;
             return SignalValue.From(source.Offset + amplitude * (2 * phase - 1));

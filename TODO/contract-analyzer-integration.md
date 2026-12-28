@@ -126,7 +126,7 @@ SignalSourceJson остаётся внутренним типом Implementation
 
 Проверены 9 коммитов ветки `contract-analyzer-integration` от `master` (`20108cf`) до `3acc1bf`.
 
-**Блокирующих замечаний нет.** Пункты 1 и 2 исправлены. До слияния рекомендую закрыть пункт 7.
+**Блокирующих замечаний нет.** Пункты 1–3 исправлены. До слияния рекомендую закрыть пункт 7.
 
 ### 1. Повторный boxing при чтении WaveformChangeSet.SignalIds
 
@@ -153,11 +153,11 @@ SignalSourceJson остаётся внутренним типом Implementation
 
 `045e348`, `a927457`, `ead0c3b`, `39c25fb`
 
-У [SampleSourceFactory](../src/OpcUa.Bench.Host/Contracts/Signals/Sources/SampleSourceFactory.cs) два публичных метода. Большую часть контрактного файла занимают объявления шести приватных классов. Аналогично разделены [ScheduledPublication](../src/OpcUa.Bench.Host/Contracts/Scheduling/SignalScheduler.cs), [Sink](../src/OpcUa.Bench.Host/Contracts/OpcUa/ServerFaultChannel.cs) и [Manual<T>](../src/OpcUa.Bench.Host/Contracts/Storage/SignalSourceJson.cs).
+**Исправлено.** Все девять приватных вложенных типов теперь объявлены целиком в `Implementation`. Из [контракта SampleSourceFactory](../src/OpcUa.Bench.Host/Contracts/Signals/Sources/SampleSourceFactory.cs) убраны шесть [классов источников](../src/OpcUa.Bench.Host/Implementation/Signals/Sources/SampleSourceFactory.cs#L23). Так же перенесены [ScheduledPublication](../src/OpcUa.Bench.Host/Implementation/Scheduling/SignalScheduler.cs#L308), [Sink](../src/OpcUa.Bench.Host/Implementation/OpcUa/ServerFaultChannel.cs#L17) и [`Manual<T>`](../src/OpcUa.Bench.Host/Implementation/Storage/SignalSourceJson.cs#L16).
 
-Правила CT001–CT003 проверяют `DeclaredAccessibility` самого члена. Публичный метод приватного класса попадает под проверку, хотя вызывающий код за пределами содержащего типа не может обратиться к этому классу напрямую.
+Правила CT001–CT003 оставили без изменений. Приватные типы используют первичные конструкторы, разрешённые CT005 в версии 0.3.0. Методы `ISampleSource.GetValue` и `ISampleBatchSink.Submit` реализованы явно.
 
-**Вопрос для обсуждения.** Стоит ли в следующей версии ContractAnalyzer учитывать доступность содержащих типов для CT001–CT003? Это позволит оставить приватные вспомогательные типы целиком в `Implementation`. Запрет первичных конструкторов по CT005 можно сохранить.
+**Проверка.** В `Contracts` больше нет объявлений с модификатором `private`. Полная сборка Release с анализатором прошла без ошибок и предупреждений. Прошли все 180 тестов.
 
 ### 4. Реализации override в Contracts
 
@@ -210,3 +210,4 @@ CT001–CT005 это разрешают. В случае `ManualSourceDefinition
 ## Журнал изменений
 
 - 2026-12-28 — fix(analyzers): обновить ContractAnalyzer до 0.3.0 и устранить нарушения CT006 и CT007
+- 2026-12-28 — fix(contracts): перенести приватные вложенные типы в Implementation

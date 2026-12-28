@@ -14,24 +14,12 @@ public sealed partial class ServerFaultChannel
     internal ISampleBatchSink Observe(Guid serverId, Guid instanceId, IOpcUaServerInstance server) =>
         new Sink(serverId, instanceId, server, channel.Writer);
 
-    private sealed partial class Sink : ISampleBatchSink
+    private sealed class Sink(Guid serverId, Guid instanceId, IOpcUaServerInstance server,
+        ChannelWriter<ServerFault> writer) : ISampleBatchSink
     {
-        private readonly Guid serverId;
-        private readonly Guid instanceId;
-        private readonly IOpcUaServerInstance server;
-        private readonly ChannelWriter<ServerFault> writer;
         private int faulted;
 
-        public partial Sink(Guid serverId, Guid instanceId, IOpcUaServerInstance server,
-            ChannelWriter<ServerFault> writer)
-        {
-            this.serverId = serverId;
-            this.instanceId = instanceId;
-            this.server = server;
-            this.writer = writer;
-        }
-
-        public partial void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples)
+        void ISampleBatchSink.Submit(Guid signalId, ReadOnlySpan<SignalSample> samples)
         {
             if (Volatile.Read(ref faulted) != 0)
                 return;
