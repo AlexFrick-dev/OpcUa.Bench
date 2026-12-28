@@ -11,6 +11,7 @@ public sealed partial record ManualSourceDefinition
     public partial TimeSpan PointStep { get => pointStep; }
     public partial ImmutableArray<SignalValue> Points { get => points; }
     public partial InterpolationMode Interpolation { get => interpolation; }
+    public override partial SignalDataType DataType => Points[0].DataType;
 
     public partial ManualSourceDefinition(TimeSpan pointStep, IEnumerable<SignalValue> points,
         InterpolationMode interpolation)

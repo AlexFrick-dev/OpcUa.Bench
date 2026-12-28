@@ -9,5 +9,5 @@ public sealed partial record SignalName
 
     public static partial SignalName Parse(string fullName);
 
-    public override string ToString() => FullName;
+    public override partial string ToString();
 }

@@ -1,6 +1,6 @@
 namespace OpcUa.Bench.Host.Signals.Sources;
 
-public sealed record ConstantSourceDefinition(double Value) : SignalSourceDefinition
+public sealed partial record ConstantSourceDefinition(double Value) : SignalSourceDefinition
 {
-    public override SignalDataType DataType => SignalDataType.Double;
+    public override partial SignalDataType DataType { get; }
 }

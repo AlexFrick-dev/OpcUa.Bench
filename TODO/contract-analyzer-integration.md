@@ -48,7 +48,7 @@
 | ISignalCatalog | Signals/ISignalCatalog.cs | Signals/ISignalCatalog.cs | — | Интерфейс контракта. |
 | SignalCatalog | Signals/SignalCatalog.cs | Signals/SignalCatalog.cs | Signals/SignalCatalog.cs | Координация хранилища и событий формы. |
 | SignalSourceDefinition | Signals/Sources/SignalSourceDefinition.cs | Signals/Sources/SignalSourceDefinition.cs | — | Абстрактный публичный тип модели. |
-| ConstantSourceDefinition | Signals/Sources/SignalSourceDefinition.cs | Signals/Sources/ConstantSourceDefinition.cs | — | Позиционная запись параметров источника. |
+| ConstantSourceDefinition | Signals/Sources/SignalSourceDefinition.cs | Signals/Sources/ConstantSourceDefinition.cs | Signals/Sources/ConstantSourceDefinition.cs | Позиционная запись параметров источника и реализация свойства DataType. |
 | PeriodicSourceDefinition | Signals/Sources/SignalSourceDefinition.cs | Signals/Sources/PeriodicSourceDefinition.cs | Signals/Sources/PeriodicSourceDefinition.cs | Проверка диапазона циклов и общие свойства периодических источников. |
 | SineSourceDefinition | Signals/Sources/SignalSourceDefinition.cs | Signals/Sources/SineSourceDefinition.cs | — | Позиционная запись параметров источника. |
 | SawSourceDefinition | Signals/Sources/SignalSourceDefinition.cs | Signals/Sources/SawSourceDefinition.cs | — | Позиционная запись параметров источника. |
@@ -126,7 +126,7 @@ SignalSourceJson остаётся внутренним типом Implementation
 
 Проверены 9 коммитов ветки `contract-analyzer-integration` от `master` (`20108cf`) до `3acc1bf`.
 
-**Блокирующих замечаний нет.** Пункты 1–3 исправлены. До слияния рекомендую закрыть пункт 7.
+**Блокирующих замечаний нет.** Пункты 1–4 исправлены. До слияния рекомендую закрыть пункт 7.
 
 ### 1. Повторный boxing при чтении WaveformChangeSet.SignalIds
 
@@ -163,11 +163,9 @@ SignalSourceJson остаётся внутренним типом Implementation
 
 `18b6769`, `045e348`
 
-В контрактных файлах остались тела [SignalName.ToString()](../src/OpcUa.Bench.Host/Contracts/Signals/SignalName.cs#L12) и свойств `DataType` у [ManualSourceDefinition](../src/OpcUa.Bench.Host/Contracts/Signals/Sources/ManualSourceDefinition.cs#L10), [PeriodicSourceDefinition](../src/OpcUa.Bench.Host/Contracts/Signals/Sources/PeriodicSourceDefinition.cs#L5) и [ConstantSourceDefinition](../src/OpcUa.Bench.Host/Contracts/Signals/Sources/ConstantSourceDefinition.cs#L5).
+**Исправлено.** В `Contracts` остались только объявления `override partial`. В `Implementation` перенесены тела [SignalName.ToString()](../src/OpcUa.Bench.Host/Implementation/Signals/SignalName.cs#L49) и геттеров `DataType` у [ManualSourceDefinition](../src/OpcUa.Bench.Host/Implementation/Signals/Sources/ManualSourceDefinition.cs#L14), [PeriodicSourceDefinition](../src/OpcUa.Bench.Host/Implementation/Signals/Sources/PeriodicSourceDefinition.cs#L9) и [ConstantSourceDefinition](../src/OpcUa.Bench.Host/Implementation/Signals/Sources/ConstantSourceDefinition.cs#L5).
 
-CT001–CT005 это разрешают. В случае `ManualSourceDefinition` геттер обращается к `Points[0]` и опирается на проверку непустого массива в конструкторе.
-
-**Вопрос для обсуждения.** Допускаем ли мы тела переопределённых членов в `Contracts`? Имеет ли смысл отдельно оговорить константные свойства и вычисления, зависящие от инвариантов реализации?
+**Проверка.** Сборка Release с анализатором прошла без ошибок и предупреждений, все 180 тестов прошли. Отдельно проверены вызов `ToString()` через `object` и чтение `DataType` через `SignalSourceDefinition` для постоянного, синусоидального, пилообразного и ручного источников.
 
 ### 5. Нестабильный тест первого пробуждения планировщика
 
@@ -211,3 +209,4 @@ CT001–CT005 это разрешают. В случае `ManualSourceDefinition
 
 - 2026-12-28 — fix(analyzers): обновить ContractAnalyzer до 0.3.0 и устранить нарушения CT006 и CT007
 - 2026-12-28 — fix(contracts): перенести приватные вложенные типы в Implementation
+- 2026-12-28 — fix(contracts): перенести тела переопределённых членов в Implementation

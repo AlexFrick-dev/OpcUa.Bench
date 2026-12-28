@@ -46,4 +46,5 @@ public sealed partial record SignalName
         return new SignalName(fullName, folder, label[..bracket], count);
     }
 
+    public override partial string ToString() => FullName;
 }

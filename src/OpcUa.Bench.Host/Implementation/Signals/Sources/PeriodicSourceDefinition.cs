@@ -6,6 +6,7 @@ public abstract partial record PeriodicSourceDefinition
     private readonly double offset;
     private readonly int cycles;
 
+    public override partial SignalDataType DataType => SignalDataType.Double;
     public partial double Amplitude { get => amplitude; }
     public partial double Offset { get => offset; }
     public partial int Cycles { get => cycles; }
