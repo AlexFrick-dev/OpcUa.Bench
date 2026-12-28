@@ -121,3 +121,86 @@ SignalSourceJson остаётся внутренним типом Implementation
 - `a927457` — расписание и планировщик.
 - `ead0c3b` — хранилище и сериализация.
 - `39c25fb` — OPC UA модели и контроллер.
+
+## Ревью интеграции ContractAnalyzer
+
+Проверены 9 коммитов ветки `contract-analyzer-integration` от `master` (`20108cf`) до `3acc1bf`.
+
+**Блокирующих замечаний нет.** Предложения ниже открыты для обсуждения. Пункты 1, 2 и 7 рекомендую закрыть до слияния.
+
+### 1. Повторный boxing при чтении WaveformChangeSet.SignalIds
+
+`28f66e6` · [WaveformChangeSet.cs, строки 8–16](../src/OpcUa.Bench.Host/Implementation/Signals/WaveformChangeSet.cs#L8-L16)
+
+В `master` конструктор один раз преобразовывал `ImmutableArray<Guid>` к `IReadOnlyList<Guid>` при присваивании автосвойству. Теперь поле хранит структуру `ImmutableArray<Guid>`, а геттер возвращает интерфейс. Каждое чтение свойства заново упаковывает структуру в объект. Массив элементов при этом не копируется.
+
+На собранных DLL проверка `ReferenceEquals(set.SignalIds, set.SignalIds)` вернула `true` на `master` и `false` в новой ветке. В [планировщике](../src/OpcUa.Bench.Host/Implementation/Scheduling/SignalScheduler.cs#L106) свойство читается один раз за обработку изменения. Дополнительные выделения памяти возникают при повторных чтениях одного снимка.
+
+**Предложение.** Хранить поле как `private readonly IReadOnlyList<Guid> signalIds;`. Сохранить создание неизменяемого массива в конструкторе и текущую публичную сигнатуру.
+
+### 2. Часть публичного контракта видна только в Implementation
+
+`28f66e6`
+
+- Событие [SignalCatalog.WaveformsChanged](../src/OpcUa.Bench.Host/Implementation/Signals/SignalCatalog.cs#L12) объявлено в реализации класса и в [ISignalCatalog](../src/OpcUa.Bench.Host/Contracts/Signals/ISignalCatalog.cs#L6). В [контрактной части класса](../src/OpcUa.Bench.Host/Contracts/Signals/SignalCatalog.cs#L5) его нет. Версия 0.2.0 анализатора события не проверяет.
+- Связь [WaveformChangeSet](../src/OpcUa.Bench.Host/Contracts/Signals/WaveformChangeSet.cs#L3) с `IWaveformChangeSet` указана только в [реализации](../src/OpcUa.Bench.Host/Implementation/Signals/WaveformChangeSet.cs#L5).
+
+**Предложение.** Перенести объявление события и указание реализуемого интерфейса в контрактные части классов. Тогда оба факта будут видны при чтении `Contracts`.
+
+### 3. Приватные вложенные типы в Contracts
+
+`045e348`, `a927457`, `ead0c3b`, `39c25fb`
+
+У [SampleSourceFactory](../src/OpcUa.Bench.Host/Contracts/Signals/Sources/SampleSourceFactory.cs) два публичных метода. Большую часть контрактного файла занимают объявления шести приватных классов. Аналогично разделены [ScheduledPublication](../src/OpcUa.Bench.Host/Contracts/Scheduling/SignalScheduler.cs), [Sink](../src/OpcUa.Bench.Host/Contracts/OpcUa/ServerFaultChannel.cs) и [Manual<T>](../src/OpcUa.Bench.Host/Contracts/Storage/SignalSourceJson.cs).
+
+Правила CT001–CT003 проверяют `DeclaredAccessibility` самого члена. Публичный метод приватного класса попадает под проверку, хотя вызывающий код за пределами содержащего типа не может обратиться к этому классу напрямую.
+
+**Вопрос для обсуждения.** Стоит ли в следующей версии ContractAnalyzer учитывать доступность содержащих типов для CT001–CT003? Это позволит оставить приватные вспомогательные типы целиком в `Implementation`. Запрет первичных конструкторов по CT005 можно сохранить.
+
+### 4. Реализации override в Contracts
+
+`18b6769`, `045e348`
+
+В контрактных файлах остались тела [SignalName.ToString()](../src/OpcUa.Bench.Host/Contracts/Signals/SignalName.cs#L12) и свойств `DataType` у [ManualSourceDefinition](../src/OpcUa.Bench.Host/Contracts/Signals/Sources/ManualSourceDefinition.cs#L10), [PeriodicSourceDefinition](../src/OpcUa.Bench.Host/Contracts/Signals/Sources/PeriodicSourceDefinition.cs#L5) и [ConstantSourceDefinition](../src/OpcUa.Bench.Host/Contracts/Signals/Sources/ConstantSourceDefinition.cs#L5).
+
+CT001–CT005 это разрешают. В случае `ManualSourceDefinition` геттер обращается к `Points[0]` и опирается на проверку непустого массива в конструкторе.
+
+**Вопрос для обсуждения.** Допускаем ли мы тела переопределённых членов в `Contracts`? Имеет ли смысл отдельно оговорить константные свойства и вычисления, зависящие от инвариантов реализации?
+
+### 5. Нестабильный тест первого пробуждения планировщика
+
+[PublicationTimingTests.cs, строка 225](../tests/OpcUa.Bench.Host.Tests/Scheduling/SignalSchedulerTests/PublicationTimingTests.cs#L225) · `FirstWakeupPublishesOnlyCompletedWindowsInOneBatch`
+
+| Прогон Release | Результат |
+|---|---|
+| Ветка, первый запуск | 179/180, таймаут ожидания пачки при 99 мс |
+| Ветка, повторный запуск | 180/180 |
+| `master`, повторные запуски | Тот же таймаут воспроизведён при 50 мс |
+
+Сбой воспроизводится до интеграции анализатора. Причина пока не установлена.
+
+**Предложение.** Вынести исследование в отдельную задачу. Проверить порядок завершения `SetSignalsAsync`, установки таймера и вызова `FakeTimeProvider.Advance`.
+
+### 6. Промежуточные прогоны могли использовать предыдущую DLL хоста
+
+`3acc1bf` · [Проверка и завершение](#проверка-и-завершение)
+
+После каждой группы изменений собирали только хост, затем запускали тестовый проект с `--no-build`. Сборка хоста сама по себе не обновляет копию его DLL в выходном каталоге тестового проекта. Поэтому эти прогоны не подтверждают работоспособность каждого промежуточного коммита. Итоговую версию проверили после сборки всего решения.
+
+**Предложение.** После восстановления пакетов запускать `dotnet test OpcUa.Bench.slnx --no-restore` для каждой группы изменений. Если нужен отдельный шаг сборки, собирать всё решение перед `dotnet test --no-build`.
+
+### 7. Завершённый план остался в TODO
+
+`3acc1bf` · [Итоги](#итоги) · [Правила репозитория](../AGENTS.md#L36)
+
+План отмечен как завершённый. По правилам репозитория его удаляют последним коммитом задачи.
+
+**Предложение.** После обсуждения перенести открытые вопросы в отдельные задачи, а полезные итоги проверки сохранить в описании PR. Затем удалить завершённый план.
+
+### Что проверено
+
+- Решение собрано в Release. Сравнение DLL показало 40 экспортируемых типов и 356 записей в каждой сборке. Различий в проверенных сигнатурах нет.
+- В отдельной копии хоста намеренно нарушены все пять правил. Анализатор выдал ожидаемые ошибки CT001–CT005.
+- Пакет анализатора присутствует только в зависимостях сборки хоста. В зависимостях тестового проекта и в `OpcUa.Bench.Host.deps.json` он отсутствует.
+- `git diff --check master...HEAD` прошёл без замечаний.
+- Использовался локальный кеш NuGet. Доступность опубликованного источника с пустым кешем не проверялась.
