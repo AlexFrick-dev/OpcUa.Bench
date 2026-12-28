@@ -5,7 +5,7 @@ using OpcUa.Bench.Host.Signals.Sources;
 
 namespace OpcUa.Bench.Host.Scheduling;
 
-public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
+public sealed partial class SignalScheduler : ISignalScheduler, IAsyncDisposable
 {
     private delegate ValueTask<Dictionary<Guid, ScheduledPublication>> PrepareChange(
         TimeSpan receivedAt, CancellationToken cancellationToken);
@@ -24,12 +24,12 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
     private PriorityQueue<ScheduledPublication, TimeSpan> queue = new();
     private SignalSample[] buffer = [];
 
-    public SignalScheduler(ISampleSourceFactory sources, PublicationClock clock)
+    public partial SignalScheduler(ISampleSourceFactory sources, PublicationClock clock)
         : this(sources, clock, null)
     {
     }
 
-    public SignalScheduler(ISampleSourceFactory sources, PublicationClock clock, ISignalCatalog? catalog)
+    public partial SignalScheduler(ISampleSourceFactory sources, PublicationClock clock, ISignalCatalog? catalog)
     {
         this.sources = sources;
         this.clock = clock;
@@ -39,7 +39,7 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
             catalog.WaveformsChanged += OnWaveformsChanged;
     }
 
-    public Task SetSignalsAsync(
+    public partial Task SetSignalsAsync(
         ISampleBatchSink sink, IReadOnlyList<Guid> signalIds, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sink);
@@ -284,7 +284,7 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public async partial ValueTask DisposeAsync()
     {
         if (catalog is not null)
             catalog.WaveformsChanged -= OnWaveformsChanged;
@@ -305,12 +305,23 @@ public sealed class SignalScheduler : ISignalScheduler, IAsyncDisposable
         }
     }
 
-    private sealed record ScheduledPublication(SignalSchedule Schedule, ISampleBatchSink[] Sinks)
-        : ISampleBatchSink
+    private sealed partial record ScheduledPublication : ISampleBatchSink
     {
-        public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples)
+        private SignalSchedule schedule = null!;
+        private ISampleBatchSink[] sinks = [];
+
+        public partial SignalSchedule Schedule { get => schedule; init => schedule = value; }
+        public partial ISampleBatchSink[] Sinks { get => sinks; init => sinks = value; }
+
+        public partial ScheduledPublication(SignalSchedule schedule, ISampleBatchSink[] sinks)
         {
-            foreach (var sink in Sinks)
+            this.schedule = schedule;
+            this.sinks = sinks;
+        }
+
+        public partial void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples)
+        {
+            foreach (var sink in sinks)
                 sink.Submit(signalId, samples);
         }
     }

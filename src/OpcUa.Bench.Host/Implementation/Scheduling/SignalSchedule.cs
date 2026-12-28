@@ -5,7 +5,7 @@ using OpcUa.Bench.Host.Signals.Sources;
 namespace OpcUa.Bench.Host.Scheduling;
 
 /// <summary>Позиция одного сигнала в расписании. Используется последовательно планировщиком.</summary>
-public sealed class SignalSchedule
+public sealed partial class SignalSchedule
 {
     private readonly SignalWaveform signal;
     private readonly PublicationClock clock;
@@ -14,7 +14,7 @@ public sealed class SignalSchedule
     private ImmutableList<(long From, long Step, ISampleSource Source)> grids;
     private ImmutableList<(long From, long Interval)> intervals;
 
-    public SignalSchedule(SignalDefinition signal, ISampleSourceFactory sources,
+    public partial SignalSchedule(SignalDefinition signal, ISampleSourceFactory sources,
         PublicationClock clock, TimeSpan connectedAt)
         : this(signal.ToWaveform(), sources.Create(signal), clock, connectedAt)
     {
@@ -107,7 +107,7 @@ public sealed class SignalSchedule
     }
 
     /// <summary>Конец окна следующего отсчёта относительно запуска приложения.</summary>
-    public TimeSpan NextDeadline
+    public partial TimeSpan NextDeadline
     {
         get
         {
@@ -122,7 +122,7 @@ public sealed class SignalSchedule
     }
 
     /// <summary>Количество ещё не переданных отсчётов во всех завершённых окнах.</summary>
-    public long GetPendingCount(TimeSpan elapsed)
+    public partial long GetPendingCount(TimeSpan elapsed)
     {
         long end = LastCompletedWindowEnd(elapsed);
         long count = 0;
@@ -138,7 +138,7 @@ public sealed class SignalSchedule
     /// Объединяет завершённые окна в одну пачку. Если буфер заполнен, остаток доступен
     /// при следующем вызове с тем же elapsed. Возвращает число переданных отсчётов.
     /// </summary>
-    public int SubmitDue(TimeSpan elapsed, Span<SignalSample> buffer, ISampleBatchSink destination)
+    public partial int SubmitDue(TimeSpan elapsed, Span<SignalSample> buffer, ISampleBatchSink destination)
     {
         ArgumentOutOfRangeException.ThrowIfZero(buffer.Length, nameof(buffer));
         long end = LastCompletedWindowEnd(elapsed);

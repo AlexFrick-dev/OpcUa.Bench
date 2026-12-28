@@ -1,7 +1,7 @@
 namespace OpcUa.Bench.Host.Scheduling;
 
 /// <summary>Однократный таймер на общей шкале времени публикации.</summary>
-public sealed class PublicationTimer : IDisposable
+public sealed partial class PublicationTimer : IDisposable
 {
     private readonly PublicationClock clock;
     private readonly Action callback;
@@ -20,7 +20,7 @@ public sealed class PublicationTimer : IDisposable
 
     /// <summary>Задаёт или заменяет срок пробуждения, отсчитываемый от запуска приложения.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Срок меньше нуля.</exception>
-    public void SetDeadline(TimeSpan deadline)
+    public partial void SetDeadline(TimeSpan deadline)
     {
         lock (gate)
         {
@@ -73,7 +73,7 @@ public sealed class PublicationTimer : IDisposable
     }
 
     /// <summary>Отменяет ожидание до следующего вызова SetDeadline.</summary>
-    public void Disable()
+    public partial void Disable()
     {
         lock (gate)
         {
@@ -89,7 +89,7 @@ public sealed class PublicationTimer : IDisposable
     }
 
     /// <summary>Отменяет ожидание и освобождает ресурсы таймера.</summary>
-    public void Dispose()
+    public partial void Dispose()
     {
         lock (gate)
         {
