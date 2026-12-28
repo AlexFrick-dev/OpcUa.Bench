@@ -2,22 +2,27 @@ using System.Globalization;
 
 namespace OpcUa.Bench.Host.Signals;
 
-public sealed record SignalName
+public sealed partial record SignalName
 {
-    public string FullName { get; }
-    public string Folder { get; }
-    public string BaseName { get; }
-    public int TagCount { get; }
+    private readonly string fullName;
+    private readonly string folder;
+    private readonly string baseName;
+    private readonly int tagCount;
+
+    public partial string FullName { get => fullName; }
+    public partial string Folder { get => folder; }
+    public partial string BaseName { get => baseName; }
+    public partial int TagCount { get => tagCount; }
 
     private SignalName(string fullName, string folder, string baseName, int tagCount)
     {
-        FullName = fullName;
-        Folder = folder;
-        BaseName = baseName;
-        TagCount = tagCount;
+        this.fullName = fullName;
+        this.folder = folder;
+        this.baseName = baseName;
+        this.tagCount = tagCount;
     }
 
-    public static SignalName Parse(string fullName)
+    public static partial SignalName Parse(string fullName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fullName);
         if (fullName.Any(char.IsWhiteSpace) || fullName.StartsWith('.') || fullName.EndsWith('.')
@@ -41,5 +46,4 @@ public sealed record SignalName
         return new SignalName(fullName, folder, label[..bracket], count);
     }
 
-    public override string ToString() => FullName;
 }
