@@ -27,6 +27,9 @@ public sealed class OpcUaServerManager : IOpcUaServerManager, IOpcUaServerFaultH
     public IReadOnlyList<OpcUaServerStatus> GetStatuses()
         => throw new NotImplementedException();
 
+    public OpcUaServerStatus? GetStatus(Guid serverId)
+        => throw new NotImplementedException();
+
     public Task HandleFaultAsync(ServerFault fault, CancellationToken cancellationToken)
         => throw new NotImplementedException();
 

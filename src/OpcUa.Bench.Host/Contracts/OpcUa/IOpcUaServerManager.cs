@@ -18,6 +18,10 @@ public interface IOpcUaServerManager
     /// <returns>The server status at successful completion.</returns>
     Task<OpcUaServerStatus> RestartAsync(Guid serverId, CancellationToken cancellationToken);
 
-    /// <summary>Снимок фактического состояния экземпляров, включая ошибки запуска.</summary>
+    /// <summary>Gets in-memory server status snapshots, including startup failures.</summary>
     IReadOnlyList<OpcUaServerStatus> GetStatuses();
+
+    /// <summary>Gets the in-memory status snapshot for the specified server.</summary>
+    /// <returns>The status snapshot, or null if none is available.</returns>
+    OpcUaServerStatus? GetStatus(Guid serverId);
 }
