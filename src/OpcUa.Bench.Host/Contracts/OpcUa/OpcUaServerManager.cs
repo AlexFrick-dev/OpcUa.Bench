@@ -15,13 +15,13 @@ public sealed class OpcUaServerManager : IOpcUaServerManager, IOpcUaServerFaultH
         TimeProvider timeProvider)
         => throw new NotImplementedException();
 
-    public Task StartAsync(OpcUaServerConfiguration configuration, CancellationToken cancellationToken)
+    public Task<OpcUaServerStatus> StartAsync(Guid serverId, CancellationToken cancellationToken)
         => throw new NotImplementedException();
 
-    public Task StopAsync(Guid serverId, CancellationToken cancellationToken)
+    public Task<OpcUaServerStatus> StopAsync(Guid serverId, CancellationToken cancellationToken)
         => throw new NotImplementedException();
 
-    public Task DeleteAsync(Guid serverId, CancellationToken cancellationToken)
+    public Task<OpcUaServerStatus> RestartAsync(Guid serverId, CancellationToken cancellationToken)
         => throw new NotImplementedException();
 
     public IReadOnlyList<OpcUaServerStatus> GetStatuses()
