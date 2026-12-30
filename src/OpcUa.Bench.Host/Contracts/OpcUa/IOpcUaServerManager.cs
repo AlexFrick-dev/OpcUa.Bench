@@ -1,9 +1,11 @@
 namespace OpcUa.Bench.Host.OpcUa;
 
-/// <summary>
-/// Токен HTTP-запроса ограничивает ожидание вызывающего кода. Принятая операция
-/// продолжается до завершения независимо от отключения клиента.
-/// </summary>
+/// <summary>Manages the lifecycle of OPC UA server instances.</summary>
+/// <remarks>
+/// The cancellation token for <see cref="StartAsync"/>, <see cref="StopAsync"/>, or
+/// <see cref="RestartAsync"/> only limits the caller's wait. An accepted command continues to
+/// completion even if the client disconnects.
+/// </remarks>
 public interface IOpcUaServerManager
 {
     /// <summary>Starts the server using a leased configuration snapshot and the selected signals.</summary>
