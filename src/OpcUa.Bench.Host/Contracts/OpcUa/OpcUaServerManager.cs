@@ -1,14 +1,16 @@
 using OpcUa.Bench.Host.Scheduling;
-using OpcUa.Bench.Host.Signals;
 
 namespace OpcUa.Bench.Host.OpcUa;
 
 /// <summary>Управляет жизненным циклом экземпляров OPC UA-серверов в пределах одного хоста.</summary>
+/// <remarks>
+/// При запуске передаёт фабрике арендованный снимок конфигурации, затем подключает получателя
+/// отсчётов сервера к планировщику по идентификаторам сигналов из результата запуска.
+/// </remarks>
 public sealed class OpcUaServerManager : IOpcUaServerManager, IOpcUaServerFaultHandler, IAsyncDisposable
 {
     public OpcUaServerManager(
         IOpcUaServerCatalog serverCatalog,
-        ISignalCatalog catalog,
         IOpcUaServerFactory factory,
         ISignalScheduler scheduler,
         ServerFaultChannel faults,
