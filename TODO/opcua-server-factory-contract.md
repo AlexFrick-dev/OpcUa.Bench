@@ -34,3 +34,4 @@
 ## Журнал изменений
 
 - 2026-12-31 — docs(opcua): добавить TODO по контракту фабрики
+- 2026-12-31 — feat(opcua): добавить OpcUaServerStartResult
