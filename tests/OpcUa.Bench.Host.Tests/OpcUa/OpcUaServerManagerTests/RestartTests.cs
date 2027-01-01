@@ -58,8 +58,32 @@ public sealed class RestartTests
     }
 
     // Проверяет, что менеджер получает новую аренду по тому же ID сервера и передаёт фабрике актуальный снимок.
-    private void StartsReplacementServerWithCurrentSavedConfiguration()
+    [Fact]
+    public async Task StartsReplacementServerWithCurrentSavedConfiguration()
     {
+        var original = CreateConfiguration();
+        var saved = original;
+        var replacement = original with { Port = 4851 };
+        var requestedIds = new List<Guid>();
+        var catalogMock = new OpcUaServerCatalogMock(serverId =>
+        {
+            requestedIds.Add(serverId);
+            return new OpcUaServerConfigurationLeaseStub(saved);
+        });
+        var configurations = new List<OpcUaServerConfiguration>();
+        var factoryMock = new OpcUaServerFactoryMock(configuration =>
+        {
+            configurations.Add(configuration);
+            return new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []);
+        });
+        var manager = CreateManager(catalogMock, factoryMock);
+        await manager.StartAsync(original.Id, default).WaitAsync(TestTimeout);
+        saved = replacement;
+
+        await manager.RestartAsync(original.Id, default).WaitAsync(TestTimeout);
+
+        Assert.Equal([original.Id, original.Id], requestedIds);
+        Assert.Equal([original, replacement], configurations);
     }
 
     // Проверяет, что менеджер подключает новый инстанс к публикациям по ID сигналов из нового результата фабрики.

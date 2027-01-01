@@ -102,6 +102,14 @@ internal static class ManagerTestSetup
             Task.FromResult(acquire(serverId));
     }
 
+    internal sealed class OpcUaServerFactoryMock(
+        Func<OpcUaServerConfiguration, OpcUaServerStartResult> start) : IOpcUaServerFactory
+    {
+        public Task<OpcUaServerStartResult> StartAsync(
+            OpcUaServerConfiguration configuration, CancellationToken cancellationToken) =>
+            Task.FromResult(start(configuration));
+    }
+
     internal sealed class OpcUaServerCatalogStub(
         Func<Guid, IOpcUaServerConfigurationLease>? acquire = null) : IOpcUaServerCatalog
     {
