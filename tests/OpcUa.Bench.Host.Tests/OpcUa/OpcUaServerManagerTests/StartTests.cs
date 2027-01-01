@@ -1,3 +1,7 @@
+using OpcUa.Bench.Host.OpcUa;
+using OpcUa.Bench.Host.Scheduling;
+using OpcUa.Bench.Host.Signals;
+
 namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
 
 /// <summary>
@@ -14,9 +18,21 @@ namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
 /// </summary>
 public sealed class StartTests
 {
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
+
     // Проверяет, что менеджер запрашивает аренду конфигурации по ID сервера.
-    private void AcquiresConfigurationLeaseForRequestedServer()
+    [Fact]
+    public async Task AcquiresConfigurationLeaseForRequestedServer()
     {
+        var serverId = Guid.NewGuid();
+        var leaseStub = new OpcUaServerConfigurationLeaseStub(CreateConfiguration(serverId));
+        var catalogMock = new OpcUaServerCatalogMock(leaseStub);
+        var factoryStub = new OpcUaServerFactoryStub(new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []));
+        var manager = CreateManager(catalogMock, factoryStub);
+
+        await manager.StartAsync(serverId, default).WaitAsync(TestTimeout);
+
+        Assert.Equal(serverId, Assert.Single(catalogMock.RequestedServerIds));
     }
 
     // Проверяет, что запуск с отсутствующей конфигурацией завершается исключением до вызова фабрики.
@@ -57,5 +73,50 @@ public sealed class StartTests
     // Проверяет, что принятая команда запуска завершается после отмены ожидания вызывающим кодом.
     private void CompletesAcceptedStartAfterCallerCancelsWait()
     {
+    }
+
+    private static OpcUaServerConfiguration CreateConfiguration(Guid serverId) =>
+        new(serverId, 4840, 1000, 128, new SignalSelection([], []));
+
+    private static OpcUaServerManager CreateManager(
+        IOpcUaServerCatalog catalog, IOpcUaServerFactory factory, ISignalScheduler? scheduler = null) =>
+        new(catalog, factory, scheduler ?? new SignalSchedulerStub(), new ServerFaultChannel(), TimeProvider.System);
+
+    private sealed class OpcUaServerCatalogMock(IOpcUaServerConfigurationLease lease) : IOpcUaServerCatalog
+    {
+        public List<Guid> RequestedServerIds { get; } = [];
+
+        public Task<IOpcUaServerConfigurationLease> AcquireAsync(Guid serverId, CancellationToken cancellationToken)
+        {
+            RequestedServerIds.Add(serverId);
+            return Task.FromResult(lease);
+        }
+    }
+
+    private sealed class OpcUaServerConfigurationLeaseStub(OpcUaServerConfiguration configuration)
+        : IOpcUaServerConfigurationLease
+    {
+        public OpcUaServerConfiguration Configuration => configuration;
+
+        public void Dispose() { }
+    }
+
+    private sealed class OpcUaServerFactoryStub(OpcUaServerStartResult result) : IOpcUaServerFactory
+    {
+        public Task<OpcUaServerStartResult> StartAsync(
+            OpcUaServerConfiguration configuration, CancellationToken cancellationToken) => Task.FromResult(result);
+    }
+
+    private sealed class OpcUaServerInstanceStub : IOpcUaServerInstance
+    {
+        public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples) { }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class SignalSchedulerStub : ISignalScheduler
+    {
+        public Task SetSignalsAsync(ISampleBatchSink sink, IReadOnlyList<Guid> signalIds,
+            CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }
