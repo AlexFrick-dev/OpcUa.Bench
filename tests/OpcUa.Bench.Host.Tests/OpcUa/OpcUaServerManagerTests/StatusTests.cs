@@ -1,3 +1,6 @@
+using OpcUa.Bench.Host.OpcUa;
+using static OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests.ManagerTestSetup;
+
 namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
 
 /// <summary>
@@ -10,8 +13,22 @@ namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
 public sealed class StatusTests
 {
     // Проверяет, что GetStatus возвращает сохранённый снимок статуса для запрошенного ID сервера.
-    private void GetStatusReturnsSnapshotForRequestedServer()
+    [Fact]
+    public async Task GetStatusReturnsSnapshotForRequestedServer()
     {
+        var first = CreateConfiguration();
+        var second = CreateConfiguration();
+        var manager = CreateManager(
+            new OpcUaServerCatalogStub(id => new OpcUaServerConfigurationLeaseStub(id == first.Id ? first : second)),
+            new OpcUaServerFactoryStub((_, _) =>
+                Task.FromResult(new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []))));
+        var firstStatus = await manager.StartAsync(first.Id, default).WaitAsync(TestTimeout);
+        var secondStatus = await manager.StartAsync(second.Id, default).WaitAsync(TestTimeout);
+
+        Assert.Equal(firstStatus, manager.GetStatus(first.Id));
+        Assert.Equal(secondStatus, manager.GetStatus(second.Id));
+        Assert.Equal(first.Id, firstStatus.ServerId);
+        Assert.Equal(second.Id, secondStatus.ServerId);
     }
 
     // Проверяет, что GetStatus возвращает null для ID, по которому ещё нет снимка.
