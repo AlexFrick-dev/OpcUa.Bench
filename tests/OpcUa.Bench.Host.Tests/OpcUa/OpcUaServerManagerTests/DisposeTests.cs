@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using OpcUa.Bench.Host.OpcUa;
 using OpcUa.Bench.Host.Scheduling;
 using static OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests.ManagerTestSetup;
@@ -35,8 +36,65 @@ public sealed class DisposeTests
     }
 
     // Проверяет, что менеджер дожидается завершения начатых вызовов Submit перед освобождением каждого инстанса.
-    private void WaitsForInFlightSubmissionsBeforeDisposingEachServer()
+    [Fact]
+    public async Task WaitsForInFlightSubmissionsBeforeDisposingEachServer()
     {
+        using var submissionsStarted = new SemaphoreSlim(0);
+        var allowSubmissions = CreateSignal();
+        var disconnectionStarted = CreateSignal();
+        var submissions = new ConcurrentDictionary<ISampleBatchSink, Task>();
+        var disposalCount = 0;
+        var schedulerStub = new SignalSchedulerStub((sink, ids, _) =>
+        {
+            if (ids.Count == 0)
+            {
+                disconnectionStarted.TrySetResult();
+                return submissions[sink];
+            }
+
+            submissions[sink] = Task.Run(() =>
+                sink.Submit(ids[0], [new SignalSample(DateTimeOffset.UnixEpoch, default)]));
+            return Task.CompletedTask;
+        });
+
+        OpcUaServerInstanceStub CreateServerStub()
+        {
+            var submissionFinished = false;
+            return new OpcUaServerInstanceStub(
+                dispose: () =>
+                {
+                    Assert.True(submissionFinished);
+                    Interlocked.Increment(ref disposalCount);
+                    return ValueTask.CompletedTask;
+                },
+                submit: () =>
+                {
+                    submissionsStarted.Release();
+                    allowSubmissions.Task.WaitAsync(TestTimeout).GetAwaiter().GetResult();
+                    submissionFinished = true;
+                });
+        }
+
+        Task? disposal = null;
+        try
+        {
+            var manager = await StartServersAsync(schedulerStub,
+                (new OpcUaServerConfigurationLeaseStub(CreateConfiguration()), CreateServerStub()),
+                (new OpcUaServerConfigurationLeaseStub(CreateConfiguration()), CreateServerStub()));
+            Assert.True(await submissionsStarted.WaitAsync(TestTimeout));
+            Assert.True(await submissionsStarted.WaitAsync(TestTimeout));
+
+            disposal = manager.DisposeAsync().AsTask();
+            await disconnectionStarted.Task.WaitAsync(TestTimeout);
+            Assert.Equal(0, Volatile.Read(ref disposalCount));
+        }
+        finally
+        {
+            allowSubmissions.TrySetResult();
+        }
+
+        await disposal.WaitAsync(TestTimeout);
+        Assert.Equal(2, disposalCount);
     }
 
     // Проверяет, что аренда каждого сервера возвращается после освобождения соответствующего инстанса.

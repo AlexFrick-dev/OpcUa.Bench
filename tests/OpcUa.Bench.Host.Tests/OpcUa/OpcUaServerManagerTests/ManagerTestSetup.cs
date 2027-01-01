@@ -26,10 +26,10 @@ internal static class ManagerTestSetup
         public void Dispose() { }
     }
 
-    internal sealed class OpcUaServerInstanceStub(Func<ValueTask>? dispose = null)
+    internal sealed class OpcUaServerInstanceStub(Func<ValueTask>? dispose = null, Action? submit = null)
         : IOpcUaServerInstance
     {
-        public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples) { }
+        public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples) => submit?.Invoke();
         public ValueTask DisposeAsync() => dispose?.Invoke() ?? ValueTask.CompletedTask;
     }
 
