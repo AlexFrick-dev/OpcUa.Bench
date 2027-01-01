@@ -62,8 +62,12 @@ public sealed class StatusTests
     }
 
     // Проверяет, что GetStatuses возвращает пустой список, пока менеджер не сохранил ни одного статуса.
-    private void GetStatusesReturnsEmptyListWhenNoSnapshotsWereStored()
+    [Fact]
+    public void GetStatusesReturnsEmptyListWhenNoSnapshotsWereStored()
     {
+        var manager = CreateManager();
+
+        Assert.Empty(manager.GetStatuses());
     }
 
     // Проверяет, что после смены состояния новые вызовы возвращают актуальный статус, а прежние снимки сохраняют значения.
