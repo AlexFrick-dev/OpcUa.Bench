@@ -87,8 +87,33 @@ public sealed class RestartTests
     }
 
     // Проверяет, что менеджер подключает новый инстанс к публикациям по ID сигналов из нового результата фабрики.
-    private void ConnectsReplacementServerToSignalsReturnedByFactory()
+    [Fact]
+    public async Task ConnectsReplacementServerToSignalsReturnedByFactory()
     {
+        var configuration = CreateConfiguration();
+        var originalIds = new[] { Guid.NewGuid() };
+        var replacementIds = new[] { Guid.NewGuid(), Guid.NewGuid() };
+        var replacementMock = new OpcUaServerInstanceMock();
+        var calls = new List<(ISampleBatchSink Sink, Guid[] SignalIds)>();
+        var manager = CreateRestartManager(
+            CreateCatalogStub(configuration),
+            new OpcUaServerStartResult(new OpcUaServerInstanceStub(), originalIds),
+            new OpcUaServerStartResult(replacementMock, replacementIds),
+            new SignalSchedulerMock(calls));
+        await manager.StartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+        var originalSink = Assert.Single(calls).Sink;
+
+        await manager.RestartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+
+        var replacementCall = Assert.Single(calls, call => call.SignalIds.Contains(replacementIds[0]));
+        Assert.NotSame(originalSink, replacementCall.Sink);
+        Assert.Equal(replacementIds.Order(), replacementCall.SignalIds.Order());
+        var sample = new SignalSample(DateTimeOffset.UnixEpoch, default);
+        replacementCall.Sink.Submit(replacementIds[0], [sample]);
+
+        var (signalId, samples) = Assert.Single(replacementMock.Submissions);
+        Assert.Equal(replacementIds[0], signalId);
+        Assert.Equal(sample, Assert.Single(samples));
     }
 
     // Проверяет, что команда возвращает снимок статуса Running после подключения нового инстанса.
@@ -111,4 +136,7 @@ public sealed class RestartTests
         var factoryStub = new OpcUaServerFactoryStub((_, _) => Task.FromResult(results.Dequeue()));
         return CreateManager(catalog, factoryStub, scheduler);
     }
+
+    private static IOpcUaServerCatalog CreateCatalogStub(OpcUaServerConfiguration configuration) =>
+        new OpcUaServerCatalogStub(_ => new OpcUaServerConfigurationLeaseStub(configuration));
 }

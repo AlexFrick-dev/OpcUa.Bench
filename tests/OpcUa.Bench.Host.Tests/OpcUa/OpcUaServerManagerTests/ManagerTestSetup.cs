@@ -110,6 +110,16 @@ internal static class ManagerTestSetup
             Task.FromResult(start(configuration));
     }
 
+    internal sealed class OpcUaServerInstanceMock : IOpcUaServerInstance
+    {
+        internal List<(Guid SignalId, SignalSample[] Samples)> Submissions { get; } = [];
+
+        public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples) =>
+            Submissions.Add((signalId, samples.ToArray()));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     internal sealed class OpcUaServerCatalogStub(
         Func<Guid, IOpcUaServerConfigurationLease>? acquire = null) : IOpcUaServerCatalog
     {
