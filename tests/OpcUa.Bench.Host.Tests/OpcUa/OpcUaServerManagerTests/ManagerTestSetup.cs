@@ -39,7 +39,8 @@ internal static class ManagerTestSetup
         public Task SetSignalsAsync(ISampleBatchSink sink, IReadOnlyList<Guid> signalIds,
             CancellationToken cancellationToken)
         {
-            calls.Add((sink, signalIds.ToArray()));
+            lock (calls)
+                calls.Add((sink, signalIds.ToArray()));
             return Task.CompletedTask;
         }
     }
