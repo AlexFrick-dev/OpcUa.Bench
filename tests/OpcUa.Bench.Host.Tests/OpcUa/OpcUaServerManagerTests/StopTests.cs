@@ -91,8 +91,30 @@ public sealed class StopTests
     }
 
     // Проверяет, что менеджер вызывает DisposeAsync у инстанса и дожидается завершения.
-    private void AwaitsServerDisposal()
+    [Fact]
+    public async Task AwaitsServerDisposal()
     {
+        var disposalStarted = CreateSignal();
+        var allowDisposal = CreateSignal();
+        var serverStub = new OpcUaServerInstanceStub(() =>
+        {
+            disposalStarted.TrySetResult();
+            return new ValueTask(allowDisposal.Task);
+        });
+        var (manager, serverId) = await StartServerAsync(serverStub);
+
+        var stop = manager.StopAsync(serverId, default);
+        try
+        {
+            await disposalStarted.Task.WaitAsync(TestTimeout);
+            Assert.False(stop.IsCompleted);
+        }
+        finally
+        {
+            allowDisposal.TrySetResult();
+        }
+
+        await stop.WaitAsync(TestTimeout);
     }
 
     // Проверяет, что менеджер возвращает аренду конфигурации после освобождения инстанса.
