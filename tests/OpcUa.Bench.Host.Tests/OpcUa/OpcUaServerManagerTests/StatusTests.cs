@@ -32,8 +32,12 @@ public sealed class StatusTests
     }
 
     // Проверяет, что GetStatus возвращает null для ID, по которому ещё нет снимка.
-    private void GetStatusReturnsNullWhenServerHasNoSnapshot()
+    [Fact]
+    public void GetStatusReturnsNullWhenServerHasNoSnapshot()
     {
+        var manager = CreateManager();
+
+        Assert.Null(manager.GetStatus(Guid.NewGuid()));
     }
 
     // Проверяет, что GetStatuses возвращает все сохранённые снимки, включая статусы после ошибок запуска.
