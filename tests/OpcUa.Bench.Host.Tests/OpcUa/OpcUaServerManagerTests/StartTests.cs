@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using OpcUa.Bench.Host.OpcUa;
 using OpcUa.Bench.Host.Scheduling;
 using OpcUa.Bench.Host.Signals;
@@ -214,8 +215,43 @@ public sealed class StartTests
     }
 
     // Проверяет, что принятая команда запуска завершается после отмены ожидания вызывающим кодом.
-    private void CompletesAcceptedStartAfterCallerCancelsWait()
+    [Fact]
+    public async Task CompletesAcceptedStartAfterCallerCancelsWait()
     {
+        var configuration = CreateConfiguration(Guid.NewGuid());
+        var catalogStub = new OpcUaServerCatalogStub(new OpcUaServerConfigurationLeaseStub(configuration));
+        var factoryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowFactoryToReturn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var factoryStub = new OpcUaServerFactoryStub(async cancellationToken =>
+        {
+            factoryStarted.TrySetResult();
+            await allowFactoryToReturn.Task.WaitAsync(cancellationToken);
+            return new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []);
+        });
+        var manager = CreateManager(catalogStub, factoryStub);
+        using var callerCancellation = new CancellationTokenSource();
+
+        var start = manager.StartAsync(configuration.Id, callerCancellation.Token);
+        try
+        {
+            await factoryStarted.Task.WaitAsync(TestTimeout);
+            callerCancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start).WaitAsync(TestTimeout);
+        }
+        finally
+        {
+            allowFactoryToReturn.TrySetResult();
+        }
+
+        var elapsed = Stopwatch.StartNew();
+        var status = manager.GetStatus(configuration.Id);
+        while (status?.State != OpcUaServerState.Running && elapsed.Elapsed < TestTimeout)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10));
+            status = manager.GetStatus(configuration.Id);
+        }
+
+        Assert.Equal(OpcUaServerState.Running, status?.State);
     }
 
     private static OpcUaServerConfiguration CreateConfiguration(Guid serverId) =>
