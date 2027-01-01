@@ -152,8 +152,39 @@ public sealed class RestartTests
     }
 
     // Проверяет, что принятая команда перезапуска завершается после отмены ожидания вызывающим кодом.
-    private void CompletesAcceptedRestartAfterCallerCancelsWait()
+    [Fact]
+    public async Task CompletesAcceptedRestartAfterCallerCancelsWait()
     {
+        var configuration = CreateConfiguration();
+        var connectionStarted = CreateSignal();
+        var allowConnection = CreateSignal();
+        var schedulerStub = new SignalSchedulerStub((_, _, cancellationToken) =>
+        {
+            connectionStarted.TrySetResult();
+            return allowConnection.Task.WaitAsync(cancellationToken);
+        });
+        var manager = CreateRestartManager(
+            CreateCatalogStub(configuration),
+            new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []),
+            new OpcUaServerStartResult(new OpcUaServerInstanceStub(), [Guid.NewGuid()]),
+            schedulerStub);
+        var originalStatus = await manager.StartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+        using var callerCancellation = new CancellationTokenSource();
+
+        var restart = manager.RestartAsync(configuration.Id, callerCancellation.Token);
+        try
+        {
+            await connectionStarted.Task.WaitAsync(TestTimeout);
+            callerCancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => restart).WaitAsync(TestTimeout);
+        }
+        finally
+        {
+            allowConnection.TrySetResult();
+        }
+
+        var replacementStatus = await WaitForStateAsync(manager, configuration.Id, OpcUaServerState.Running);
+        Assert.NotSame(originalStatus, replacementStatus);
     }
 
     private static OpcUaServerManager CreateRestartManager(
