@@ -51,8 +51,22 @@ public sealed class StartTests
     }
 
     // Проверяет, что менеджер передаёт фабрике снимок конфигурации из аренды.
-    private void StartsServerWithLeasedConfiguration()
+    [Fact]
+    public async Task StartsServerWithLeasedConfiguration()
     {
+        var configuration = CreateConfiguration(Guid.NewGuid()) with
+        {
+            Port = 4851,
+            Selection = new SignalSelection([Guid.NewGuid()], ["Цех.Насосы"])
+        };
+        var leaseStub = new OpcUaServerConfigurationLeaseStub(configuration);
+        var catalogStub = new OpcUaServerCatalogStub(leaseStub);
+        var factoryMock = new OpcUaServerFactoryMock(new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []));
+        var manager = CreateManager(catalogStub, factoryMock);
+
+        await manager.StartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+
+        Assert.Equal(configuration, Assert.Single(factoryMock.StartConfigurations));
     }
 
     // Проверяет, что менеджер подключает получателя запущенного сервера по ID сигналов из результата фабрики.
@@ -103,6 +117,12 @@ public sealed class StartTests
                 ? Task.FromException<IOpcUaServerConfigurationLease>(new KeyNotFoundException())
                 : Task.FromResult(lease);
         }
+    }
+
+    private sealed class OpcUaServerCatalogStub(IOpcUaServerConfigurationLease lease) : IOpcUaServerCatalog
+    {
+        public Task<IOpcUaServerConfigurationLease> AcquireAsync(Guid serverId, CancellationToken cancellationToken)
+            => Task.FromResult(lease);
     }
 
     private sealed class OpcUaServerConfigurationLeaseStub(OpcUaServerConfiguration configuration)
