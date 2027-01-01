@@ -41,8 +41,24 @@ public sealed class StatusTests
     }
 
     // Проверяет, что GetStatuses возвращает все сохранённые снимки, включая статусы после ошибок запуска.
-    private void GetStatusesReturnsAllStoredSnapshotsIncludingStartupFailures()
+    [Fact]
+    public async Task GetStatusesReturnsAllStoredSnapshotsIncludingStartupFailures()
     {
+        var running = CreateConfiguration();
+        var failing = CreateConfiguration();
+        var manager = CreateManager(
+            new OpcUaServerCatalogStub(id => new OpcUaServerConfigurationLeaseStub(id == running.Id ? running : failing)),
+            new OpcUaServerFactoryStub((configuration, _) => configuration.Id == failing.Id
+                ? Task.FromException<OpcUaServerStartResult>(new InvalidOperationException("Ошибка запуска."))
+                : Task.FromResult(new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []))));
+        var runningStatus = await manager.StartAsync(running.Id, default).WaitAsync(TestTimeout);
+        await Assert.ThrowsAnyAsync<Exception>(() => manager.StartAsync(failing.Id, default)).WaitAsync(TestTimeout);
+
+        var statuses = manager.GetStatuses();
+
+        Assert.Equal(2, statuses.Count);
+        Assert.Equal(runningStatus, Assert.Single(statuses, status => status.ServerId == running.Id));
+        Assert.Equal(OpcUaServerState.Faulted, Assert.Single(statuses, status => status.ServerId == failing.Id).State);
     }
 
     // Проверяет, что GetStatuses возвращает пустой список, пока менеджер не сохранил ни одного статуса.
