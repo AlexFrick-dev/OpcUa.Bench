@@ -111,8 +111,36 @@ public sealed class StartTests
     }
 
     // Проверяет, что команда возвращает снимок статуса Running после завершения подключения к публикациям.
-    private void ReturnsRunningStatusAfterPublicationConnectionCompletes()
+    [Fact]
+    public async Task ReturnsRunningStatusAfterPublicationConnectionCompletes()
     {
+        var configuration = CreateConfiguration(Guid.NewGuid());
+        var catalogStub = new OpcUaServerCatalogStub(new OpcUaServerConfigurationLeaseStub(configuration));
+        var factoryStub = new OpcUaServerFactoryStub(
+            new OpcUaServerStartResult(new OpcUaServerInstanceStub(), [Guid.NewGuid()]));
+        var connectionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowConnection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var schedulerStub = new SignalSchedulerStub(cancellationToken =>
+        {
+            connectionStarted.TrySetResult();
+            return allowConnection.Task.WaitAsync(cancellationToken);
+        });
+        var manager = CreateManager(catalogStub, factoryStub, schedulerStub);
+
+        var start = manager.StartAsync(configuration.Id, default);
+        try
+        {
+            await connectionStarted.Task.WaitAsync(TestTimeout);
+            Assert.False(start.IsCompleted);
+        }
+        finally
+        {
+            allowConnection.TrySetResult();
+        }
+
+        var status = await start.WaitAsync(TestTimeout);
+        Assert.Equal(configuration.Id, status.ServerId);
+        Assert.Equal(OpcUaServerState.Running, status.State);
     }
 
     // Проверяет, что при ошибке запуска аренда освобождается после очистки ресурсов.
@@ -211,9 +239,9 @@ public sealed class StartTests
         }
     }
 
-    private sealed class SignalSchedulerStub : ISignalScheduler
+    private sealed class SignalSchedulerStub(Func<CancellationToken, Task>? setSignals = null) : ISignalScheduler
     {
         public Task SetSignalsAsync(ISampleBatchSink sink, IReadOnlyList<Guid> signalIds,
-            CancellationToken cancellationToken) => Task.CompletedTask;
+            CancellationToken cancellationToken) => setSignals?.Invoke(cancellationToken) ?? Task.CompletedTask;
     }
 }
