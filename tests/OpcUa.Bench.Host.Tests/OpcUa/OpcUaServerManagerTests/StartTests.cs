@@ -176,8 +176,41 @@ public sealed class StartTests
     }
 
     // Проверяет, что после отказа планировщика менеджер дожидается освобождения инстанса и затем возвращает аренду.
-    private void DisposesStartedServerBeforeReleasingLeaseWhenSchedulerRejectsConnection()
+    [Fact]
+    public async Task DisposesStartedServerBeforeReleasingLeaseWhenSchedulerRejectsConnection()
     {
+        var configuration = CreateConfiguration(Guid.NewGuid());
+        var disposeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposeCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasedAfterDisposal = false;
+        var leaseMock = new OpcUaServerConfigurationLeaseMock(configuration,
+            () => releasedAfterDisposal = disposeCompleted.Task.IsCompletedSuccessfully);
+        var catalogStub = new OpcUaServerCatalogStub(leaseMock);
+        var serverStub = new OpcUaServerInstanceStub(() =>
+        {
+            disposeStarted.TrySetResult();
+            return new ValueTask(disposeCompleted.Task);
+        });
+        var factoryStub = new OpcUaServerFactoryStub(new OpcUaServerStartResult(serverStub, [Guid.NewGuid()]));
+        var schedulerStub = new SignalSchedulerStub(_ =>
+            Task.FromException(new ArgumentException("Сигнал недоступен для публикации.")));
+        var manager = CreateManager(catalogStub, factoryStub, schedulerStub);
+
+        var start = manager.StartAsync(configuration.Id, default);
+        try
+        {
+            await disposeStarted.Task.WaitAsync(TestTimeout);
+            Assert.False(leaseMock.Released.IsCompleted);
+            Assert.False(start.IsCompleted);
+        }
+        finally
+        {
+            disposeCompleted.TrySetResult();
+        }
+
+        await Assert.ThrowsAnyAsync<Exception>(() => start).WaitAsync(TestTimeout);
+        Assert.True(leaseMock.Released.IsCompletedSuccessfully);
+        Assert.True(releasedAfterDisposal);
     }
 
     // Проверяет, что принятая команда запуска завершается после отмены ожидания вызывающим кодом.
@@ -219,7 +252,8 @@ public sealed class StartTests
         public void Dispose() { }
     }
 
-    private sealed class OpcUaServerConfigurationLeaseMock(OpcUaServerConfiguration configuration)
+    private sealed class OpcUaServerConfigurationLeaseMock(OpcUaServerConfiguration configuration,
+        Action? onRelease = null)
         : IOpcUaServerConfigurationLease
     {
         private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -228,7 +262,11 @@ public sealed class StartTests
 
         public Task Released => released.Task;
 
-        public void Dispose() => released.TrySetResult();
+        public void Dispose()
+        {
+            onRelease?.Invoke();
+            released.TrySetResult();
+        }
     }
 
     private sealed class OpcUaServerFactoryStub(Func<CancellationToken, Task<OpcUaServerStartResult>> start)
@@ -252,11 +290,11 @@ public sealed class StartTests
         }
     }
 
-    private sealed class OpcUaServerInstanceStub : IOpcUaServerInstance
+    private sealed class OpcUaServerInstanceStub(Func<ValueTask>? dispose = null) : IOpcUaServerInstance
     {
         public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples) { }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() => dispose?.Invoke() ?? ValueTask.CompletedTask;
     }
 
     private sealed class OpcUaServerInstanceMock : IOpcUaServerInstance
