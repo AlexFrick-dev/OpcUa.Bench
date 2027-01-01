@@ -1,5 +1,6 @@
 using OpcUa.Bench.Host.OpcUa;
 using OpcUa.Bench.Host.Scheduling;
+using OpcUa.Bench.Host.Signals;
 
 namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
 
@@ -13,6 +14,35 @@ internal static class ManagerTestSetup
         ISignalScheduler? scheduler = null) =>
         new(catalog ?? new OpcUaServerCatalogStub(), factory ?? new OpcUaServerFactoryStub(),
             scheduler ?? new SignalSchedulerStub(), new ServerFaultChannel(), TimeProvider.System);
+
+
+    internal static OpcUaServerConfiguration CreateConfiguration() =>
+        new(Guid.NewGuid(), 4840, 1000, 128, new SignalSelection([], []));
+
+    internal sealed class OpcUaServerConfigurationLeaseStub(OpcUaServerConfiguration configuration)
+        : IOpcUaServerConfigurationLease
+    {
+        public OpcUaServerConfiguration Configuration => configuration;
+        public void Dispose() { }
+    }
+
+    internal sealed class OpcUaServerInstanceStub(Func<ValueTask>? dispose = null)
+        : IOpcUaServerInstance
+    {
+        public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples) { }
+        public ValueTask DisposeAsync() => dispose?.Invoke() ?? ValueTask.CompletedTask;
+    }
+
+    internal sealed class SignalSchedulerMock(List<(ISampleBatchSink Sink, Guid[] SignalIds)> calls)
+        : ISignalScheduler
+    {
+        public Task SetSignalsAsync(ISampleBatchSink sink, IReadOnlyList<Guid> signalIds,
+            CancellationToken cancellationToken)
+        {
+            calls.Add((sink, signalIds.ToArray()));
+            return Task.CompletedTask;
+        }
+    }
 
     internal sealed class OpcUaServerCatalogStub(
         Func<Guid, IOpcUaServerConfigurationLease>? acquire = null) : IOpcUaServerCatalog

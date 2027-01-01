@@ -1,4 +1,5 @@
 using OpcUa.Bench.Host.OpcUa;
+using OpcUa.Bench.Host.Scheduling;
 using static OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests.ManagerTestSetup;
 
 namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
@@ -27,8 +28,29 @@ public sealed class StopTests
     }
 
     // Проверяет, что планировщик получает того же получателя, которого подключили при запуске, с пустым списком ID.
-    private void DisconnectsOriginalPublicationSinkByPassingEmptySignalIds()
+    [Fact]
+    public async Task DisconnectsOriginalPublicationSinkByPassingEmptySignalIds()
     {
+        var requestedSignals = new[] { Guid.NewGuid() };
+        var calls = new List<(ISampleBatchSink Sink, Guid[] SignalIds)>();
+        var schedulerMock = new SignalSchedulerMock(calls);
+        var configuration = CreateConfiguration();
+        var manager = CreateManager(
+            new OpcUaServerCatalogStub(_ => new OpcUaServerConfigurationLeaseStub(configuration)),
+            new OpcUaServerFactoryStub((_, _) =>
+                Task.FromResult(new OpcUaServerStartResult(new OpcUaServerInstanceStub(), requestedSignals))),
+            schedulerMock);
+        await manager.StartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+
+        await manager.StopAsync(configuration.Id, default).WaitAsync(TestTimeout);
+
+        Assert.Collection(calls,
+            connected => Assert.Equal(requestedSignals, connected.SignalIds),
+            disconnected =>
+            {
+                Assert.Same(calls[0].Sink, disconnected.Sink);
+                Assert.Empty(disconnected.SignalIds);
+            });
     }
 
     // Проверяет, что освобождение инстанса начинается после отключения получателя и завершения начатых вызовов Submit.
