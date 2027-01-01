@@ -117,8 +117,38 @@ public sealed class RestartTests
     }
 
     // Проверяет, что команда возвращает снимок статуса Running после подключения нового инстанса.
-    private void ReturnsRunningStatusAfterReplacementServerConnectsToPublications()
+    [Fact]
+    public async Task ReturnsRunningStatusAfterReplacementServerConnectsToPublications()
     {
+        var configuration = CreateConfiguration();
+        var connectionStarted = CreateSignal();
+        var allowConnection = CreateSignal();
+        var schedulerStub = new SignalSchedulerStub((_, _, _) =>
+        {
+            connectionStarted.TrySetResult();
+            return allowConnection.Task;
+        });
+        var manager = CreateRestartManager(
+            CreateCatalogStub(configuration),
+            new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []),
+            new OpcUaServerStartResult(new OpcUaServerInstanceStub(), [Guid.NewGuid()]),
+            schedulerStub);
+        await manager.StartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+
+        var restart = manager.RestartAsync(configuration.Id, default);
+        try
+        {
+            await connectionStarted.Task.WaitAsync(TestTimeout);
+            Assert.False(restart.IsCompleted);
+        }
+        finally
+        {
+            allowConnection.TrySetResult();
+        }
+
+        var status = await restart.WaitAsync(TestTimeout);
+        Assert.Equal(configuration.Id, status.ServerId);
+        Assert.Equal(OpcUaServerState.Running, status.State);
     }
 
     // Проверяет, что принятая команда перезапуска завершается после отмены ожидания вызывающим кодом.
