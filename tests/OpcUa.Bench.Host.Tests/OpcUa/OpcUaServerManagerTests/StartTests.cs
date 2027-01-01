@@ -144,8 +144,35 @@ public sealed class StartTests
     }
 
     // Проверяет, что при ошибке запуска аренда освобождается после очистки ресурсов.
-    private void ReleasesConfigurationLeaseAfterFailedStartCleanup()
+    [Fact]
+    public async Task ReleasesConfigurationLeaseAfterFailedStartCleanup()
     {
+        var configuration = CreateConfiguration(Guid.NewGuid());
+        var leaseMock = new OpcUaServerConfigurationLeaseMock(configuration);
+        var catalogStub = new OpcUaServerCatalogStub(leaseMock);
+        var factoryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowFactoryCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var factoryStub = new OpcUaServerFactoryStub(async cancellationToken =>
+        {
+            factoryStarted.TrySetResult();
+            await allowFactoryCleanup.Task.WaitAsync(cancellationToken);
+            throw new InvalidOperationException("Фабрика завершила очистку после ошибки запуска.");
+        });
+        var manager = CreateManager(catalogStub, factoryStub);
+
+        var start = manager.StartAsync(configuration.Id, default);
+        try
+        {
+            await factoryStarted.Task.WaitAsync(TestTimeout);
+            Assert.False(leaseMock.Released.IsCompleted);
+        }
+        finally
+        {
+            allowFactoryCleanup.TrySetResult();
+        }
+
+        await Assert.ThrowsAnyAsync<Exception>(() => start).WaitAsync(TestTimeout);
+        Assert.True(leaseMock.Released.IsCompletedSuccessfully);
     }
 
     // Проверяет, что после отказа планировщика менеджер дожидается освобождения инстанса и затем возвращает аренду.
@@ -192,10 +219,25 @@ public sealed class StartTests
         public void Dispose() { }
     }
 
-    private sealed class OpcUaServerFactoryStub(OpcUaServerStartResult result) : IOpcUaServerFactory
+    private sealed class OpcUaServerConfigurationLeaseMock(OpcUaServerConfiguration configuration)
+        : IOpcUaServerConfigurationLease
     {
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public OpcUaServerConfiguration Configuration => configuration;
+
+        public Task Released => released.Task;
+
+        public void Dispose() => released.TrySetResult();
+    }
+
+    private sealed class OpcUaServerFactoryStub(Func<CancellationToken, Task<OpcUaServerStartResult>> start)
+        : IOpcUaServerFactory
+    {
+        public OpcUaServerFactoryStub(OpcUaServerStartResult result) : this(_ => Task.FromResult(result)) { }
+
         public Task<OpcUaServerStartResult> StartAsync(
-            OpcUaServerConfiguration configuration, CancellationToken cancellationToken) => Task.FromResult(result);
+            OpcUaServerConfiguration configuration, CancellationToken cancellationToken) => start(cancellationToken);
     }
 
     private sealed class OpcUaServerFactoryMock(OpcUaServerStartResult result) : IOpcUaServerFactory
