@@ -147,8 +147,33 @@ public sealed class StopTests
     }
 
     // Проверяет, что команда возвращает снимок статуса Stopped после возврата аренды.
-    private void ReturnsStoppedStatusAfterConfigurationLeaseIsReleased()
+    [Fact]
+    public async Task ReturnsStoppedStatusAfterConfigurationLeaseIsReleased()
     {
+        var releaseStarted = CreateSignal();
+        var allowRelease = CreateSignal();
+        var leaseMock = new OpcUaServerConfigurationLeaseMock(CreateConfiguration(), () =>
+        {
+            releaseStarted.TrySetResult();
+            allowRelease.Task.WaitAsync(TestTimeout).GetAwaiter().GetResult();
+        });
+        var (manager, serverId) = await StartServerAsync(new OpcUaServerInstanceStub(), lease: leaseMock);
+
+        var stop = Task.Run(() => manager.StopAsync(serverId, default));
+        try
+        {
+            await releaseStarted.Task.WaitAsync(TestTimeout);
+            Assert.False(stop.IsCompleted);
+        }
+        finally
+        {
+            allowRelease.TrySetResult();
+        }
+
+        var status = await stop.WaitAsync(TestTimeout);
+        Assert.Equal(serverId, status.ServerId);
+        Assert.Equal(OpcUaServerState.Stopped, status.State);
+        Assert.True(leaseMock.Released.IsCompletedSuccessfully);
     }
 
     // Проверяет, что принятая команда остановки завершается после отмены ожидания вызывающим кодом.
