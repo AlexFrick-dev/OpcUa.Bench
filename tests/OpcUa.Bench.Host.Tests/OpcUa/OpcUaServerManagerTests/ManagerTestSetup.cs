@@ -1,0 +1,40 @@
+using OpcUa.Bench.Host.OpcUa;
+using OpcUa.Bench.Host.Scheduling;
+
+namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
+
+internal static class ManagerTestSetup
+{
+    internal static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
+
+    internal static OpcUaServerManager CreateManager(
+        IOpcUaServerCatalog? catalog = null,
+        IOpcUaServerFactory? factory = null,
+        ISignalScheduler? scheduler = null) =>
+        new(catalog ?? new OpcUaServerCatalogStub(), factory ?? new OpcUaServerFactoryStub(),
+            scheduler ?? new SignalSchedulerStub(), new ServerFaultChannel(), TimeProvider.System);
+
+    internal sealed class OpcUaServerCatalogStub(
+        Func<Guid, IOpcUaServerConfigurationLease>? acquire = null) : IOpcUaServerCatalog
+    {
+        public Task<IOpcUaServerConfigurationLease> AcquireAsync(Guid serverId, CancellationToken cancellationToken) =>
+            Task.FromResult(acquire?.Invoke(serverId) ?? throw new InvalidOperationException("Unexpected lease request."));
+    }
+
+    internal sealed class OpcUaServerFactoryStub(
+        Func<OpcUaServerConfiguration, CancellationToken, Task<OpcUaServerStartResult>>? start = null)
+        : IOpcUaServerFactory
+    {
+        public Task<OpcUaServerStartResult> StartAsync(
+            OpcUaServerConfiguration configuration, CancellationToken cancellationToken) =>
+            start?.Invoke(configuration, cancellationToken) ?? throw new InvalidOperationException("Unexpected start.");
+    }
+
+    internal sealed class SignalSchedulerStub(
+        Func<ISampleBatchSink, IReadOnlyList<Guid>, CancellationToken, Task>? setSignals = null) : ISignalScheduler
+    {
+        public Task SetSignalsAsync(ISampleBatchSink sink, IReadOnlyList<Guid> signalIds,
+            CancellationToken cancellationToken) => setSignals?.Invoke(sink, signalIds, cancellationToken)
+                ?? throw new InvalidOperationException("Unexpected publication change.");
+    }
+}

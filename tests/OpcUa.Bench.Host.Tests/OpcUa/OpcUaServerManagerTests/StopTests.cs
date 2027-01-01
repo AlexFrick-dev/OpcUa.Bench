@@ -1,3 +1,6 @@
+using OpcUa.Bench.Host.OpcUa;
+using static OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests.ManagerTestSetup;
+
 namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
 
 /// <summary>
@@ -11,8 +14,16 @@ namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
 public sealed class StopTests
 {
     // Проверяет поведение StopAsync для сервера, который ещё не запускали.
-    private void HandlesStopWhenServerHasNotStarted()
+    [Fact]
+    public async Task HandlesStopWhenServerHasNotStarted()
     {
+        var serverId = Guid.NewGuid();
+        var manager = CreateManager();
+
+        var status = await manager.StopAsync(serverId, default).WaitAsync(TestTimeout);
+
+        Assert.Equal(serverId, status.ServerId);
+        Assert.Equal(OpcUaServerState.Stopped, status.State);
     }
 
     // Проверяет, что планировщик получает того же получателя, которого подключили при запуске, с пустым списком ID.
