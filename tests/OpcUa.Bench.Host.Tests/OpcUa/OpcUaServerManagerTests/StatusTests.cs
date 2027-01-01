@@ -71,7 +71,19 @@ public sealed class StatusTests
     }
 
     // Проверяет, что после смены состояния новые вызовы возвращают актуальный статус, а прежние снимки сохраняют значения.
-    private void StatusReadsReturnCurrentSnapshotsAndPreservePreviouslyReturnedSnapshots()
+    [Fact]
+    public async Task StatusReadsReturnCurrentSnapshotsAndPreservePreviouslyReturnedSnapshots()
     {
+        var (manager, serverId) = await StartServerAsync(new OpcUaServerInstanceStub());
+        var previousStatus = Assert.IsType<OpcUaServerStatus>(manager.GetStatus(serverId));
+        var previousStatuses = manager.GetStatuses();
+
+        var stopped = await manager.StopAsync(serverId, default).WaitAsync(TestTimeout);
+
+        Assert.Equal(OpcUaServerState.Stopped, stopped.State);
+        Assert.Equal(stopped, manager.GetStatus(serverId));
+        Assert.Equal(stopped, Assert.Single(manager.GetStatuses()));
+        Assert.Equal(OpcUaServerState.Running, previousStatus.State);
+        Assert.Equal(previousStatus, Assert.Single(previousStatuses));
     }
 }
