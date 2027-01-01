@@ -118,8 +118,32 @@ public sealed class StopTests
     }
 
     // Проверяет, что менеджер возвращает аренду конфигурации после освобождения инстанса.
-    private void ReleasesConfigurationLeaseAfterServerDisposal()
+    [Fact]
+    public async Task ReleasesConfigurationLeaseAfterServerDisposal()
     {
+        var disposalStarted = CreateSignal();
+        var allowDisposal = CreateSignal();
+        var serverStub = new OpcUaServerInstanceStub(() =>
+        {
+            disposalStarted.TrySetResult();
+            return new ValueTask(allowDisposal.Task);
+        });
+        var leaseMock = new OpcUaServerConfigurationLeaseMock(CreateConfiguration());
+        var (manager, serverId) = await StartServerAsync(serverStub, lease: leaseMock);
+
+        var stop = manager.StopAsync(serverId, default);
+        try
+        {
+            await disposalStarted.Task.WaitAsync(TestTimeout);
+            Assert.False(leaseMock.Released.IsCompleted);
+        }
+        finally
+        {
+            allowDisposal.TrySetResult();
+        }
+
+        await stop.WaitAsync(TestTimeout);
+        Assert.True(leaseMock.Released.IsCompletedSuccessfully);
     }
 
     // Проверяет, что команда возвращает снимок статуса Stopped после возврата аренды.

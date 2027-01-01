@@ -64,6 +64,22 @@ internal static class ManagerTestSetup
         return (manager, configuration.Id);
     }
 
+
+    internal sealed class OpcUaServerConfigurationLeaseMock(
+        OpcUaServerConfiguration configuration, Action? release = null) : IOpcUaServerConfigurationLease
+    {
+        private readonly TaskCompletionSource released = CreateSignal();
+
+        public OpcUaServerConfiguration Configuration => configuration;
+        internal Task Released => released.Task;
+
+        public void Dispose()
+        {
+            release?.Invoke();
+            released.TrySetResult();
+        }
+    }
+
     internal sealed class OpcUaServerCatalogStub(
         Func<Guid, IOpcUaServerConfigurationLease>? acquire = null) : IOpcUaServerCatalog
     {
