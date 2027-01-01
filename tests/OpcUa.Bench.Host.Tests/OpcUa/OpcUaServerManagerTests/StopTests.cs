@@ -177,7 +177,36 @@ public sealed class StopTests
     }
 
     // Проверяет, что принятая команда остановки завершается после отмены ожидания вызывающим кодом.
-    private void CompletesAcceptedStopAfterCallerCancelsWait()
+    [Fact]
+    public async Task CompletesAcceptedStopAfterCallerCancelsWait()
     {
+        var disconnectionStarted = CreateSignal();
+        var allowDisconnection = CreateSignal();
+        var schedulerStub = new SignalSchedulerStub((_, ids, cancellationToken) =>
+        {
+            if (ids.Count != 0)
+                return Task.CompletedTask;
+
+            disconnectionStarted.TrySetResult();
+            return allowDisconnection.Task.WaitAsync(cancellationToken);
+        });
+        var leaseMock = new OpcUaServerConfigurationLeaseMock(CreateConfiguration());
+        var (manager, serverId) = await StartServerAsync(new OpcUaServerInstanceStub(), schedulerStub, leaseMock);
+        using var callerCancellation = new CancellationTokenSource();
+
+        var stop = manager.StopAsync(serverId, callerCancellation.Token);
+        try
+        {
+            await disconnectionStarted.Task.WaitAsync(TestTimeout);
+            callerCancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stop).WaitAsync(TestTimeout);
+        }
+        finally
+        {
+            allowDisconnection.TrySetResult();
+        }
+
+        await leaseMock.Released.WaitAsync(TestTimeout);
+        await WaitForStateAsync(manager, serverId, OpcUaServerState.Stopped);
     }
 }

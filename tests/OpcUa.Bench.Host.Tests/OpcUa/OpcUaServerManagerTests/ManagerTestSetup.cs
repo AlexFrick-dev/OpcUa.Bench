@@ -80,6 +80,21 @@ internal static class ManagerTestSetup
         }
     }
 
+
+    internal static async Task<OpcUaServerStatus> WaitForStateAsync(
+        IOpcUaServerManager manager, Guid serverId, OpcUaServerState state)
+    {
+        using var timeout = new CancellationTokenSource(TestTimeout);
+        while (true)
+        {
+            var status = manager.GetStatus(serverId);
+            if (status?.State == state)
+                return status;
+
+            await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
+        }
+    }
+
     internal sealed class OpcUaServerCatalogStub(
         Func<Guid, IOpcUaServerConfigurationLease>? acquire = null) : IOpcUaServerCatalog
     {
