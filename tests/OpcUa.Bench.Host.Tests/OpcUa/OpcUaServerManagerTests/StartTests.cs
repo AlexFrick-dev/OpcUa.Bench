@@ -95,8 +95,19 @@ public sealed class StartTests
     }
 
     // Проверяет, что при пустом списке ID от фабрики запуск возвращает Running без вызова планировщика.
-    private void ReturnsRunningWithoutCallingSchedulerWhenFactoryReturnsNoSignalIds()
+    [Fact]
+    public async Task ReturnsRunningWithoutCallingSchedulerWhenFactoryReturnsNoSignalIds()
     {
+        var configuration = CreateConfiguration(Guid.NewGuid());
+        var catalogStub = new OpcUaServerCatalogStub(new OpcUaServerConfigurationLeaseStub(configuration));
+        var factoryStub = new OpcUaServerFactoryStub(new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []));
+        var schedulerMock = new SignalSchedulerMock();
+        var manager = CreateManager(catalogStub, factoryStub, schedulerMock);
+
+        var status = await manager.StartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+
+        Assert.Equal(OpcUaServerState.Running, status.State);
+        Assert.Empty(schedulerMock.SetSignalsCalls);
     }
 
     // Проверяет, что команда возвращает снимок статуса Running после завершения подключения к публикациям.
