@@ -70,8 +70,28 @@ public sealed class StartTests
     }
 
     // Проверяет, что менеджер подключает получателя запущенного сервера по ID сигналов из результата фабрики.
-    private void ConnectsStartedServerToSignalsReturnedByFactory()
+    [Fact]
+    public async Task ConnectsStartedServerToSignalsReturnedByFactory()
     {
+        var configuration = CreateConfiguration(Guid.NewGuid());
+        var catalogStub = new OpcUaServerCatalogStub(new OpcUaServerConfigurationLeaseStub(configuration));
+        var serverMock = new OpcUaServerInstanceMock();
+        Guid[] signalIds = [Guid.NewGuid(), Guid.NewGuid()];
+        var factoryStub = new OpcUaServerFactoryStub(new OpcUaServerStartResult(serverMock, signalIds));
+        var schedulerMock = new SignalSchedulerMock();
+        var manager = CreateManager(catalogStub, factoryStub, schedulerMock);
+
+        await manager.StartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+
+        var (sink, connectedSignalIds) = Assert.Single(schedulerMock.SetSignalsCalls);
+        Assert.Equal(signalIds.Order(), connectedSignalIds.Order());
+
+        var sample = new SignalSample(DateTimeOffset.UnixEpoch, default);
+        sink.Submit(signalIds[0], [sample]);
+
+        var (receivedSignalId, receivedSamples) = Assert.Single(serverMock.SubmitCalls);
+        Assert.Equal(signalIds[0], receivedSignalId);
+        Assert.Equal(sample, Assert.Single(receivedSamples));
     }
 
     // Проверяет, что при пустом списке ID от фабрики запуск возвращает Running без вызова планировщика.
@@ -156,6 +176,28 @@ public sealed class StartTests
         public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples) { }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class OpcUaServerInstanceMock : IOpcUaServerInstance
+    {
+        public List<(Guid SignalId, SignalSample[] Samples)> SubmitCalls { get; } = [];
+
+        public void Submit(Guid signalId, ReadOnlySpan<SignalSample> samples) =>
+            SubmitCalls.Add((signalId, samples.ToArray()));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class SignalSchedulerMock : ISignalScheduler
+    {
+        public List<(ISampleBatchSink Sink, Guid[] SignalIds)> SetSignalsCalls { get; } = [];
+
+        public Task SetSignalsAsync(ISampleBatchSink sink, IReadOnlyList<Guid> signalIds,
+            CancellationToken cancellationToken)
+        {
+            SetSignalsCalls.Add((sink, signalIds.ToArray()));
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class SignalSchedulerStub : ISignalScheduler
