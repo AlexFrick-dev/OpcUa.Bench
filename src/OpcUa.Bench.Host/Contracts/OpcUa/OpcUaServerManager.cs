@@ -7,34 +7,20 @@ namespace OpcUa.Bench.Host.OpcUa;
 /// При запуске передаёт фабрике арендованный снимок конфигурации, затем подключает получателя
 /// отсчётов сервера к планировщику по идентификаторам сигналов из результата запуска.
 /// </remarks>
-public sealed class OpcUaServerManager : IOpcUaServerManager, IOpcUaServerFaultHandler, IAsyncDisposable
+public sealed partial class OpcUaServerManager : IOpcUaServerManager, IOpcUaServerFaultHandler, IAsyncDisposable
 {
-    public OpcUaServerManager(
+    public partial OpcUaServerManager(
         IOpcUaServerCatalog serverCatalog,
         IOpcUaServerFactory factory,
         ISignalScheduler scheduler,
         ServerFaultChannel faults,
-        TimeProvider timeProvider)
-        => throw new NotImplementedException();
+        TimeProvider timeProvider);
 
-    public Task<OpcUaServerStatus> StartAsync(Guid serverId, CancellationToken cancellationToken)
-        => throw new NotImplementedException();
-
-    public Task<OpcUaServerStatus> StopAsync(Guid serverId, CancellationToken cancellationToken)
-        => throw new NotImplementedException();
-
-    public Task<OpcUaServerStatus> RestartAsync(Guid serverId, CancellationToken cancellationToken)
-        => throw new NotImplementedException();
-
-    public IReadOnlyList<OpcUaServerStatus> GetStatuses()
-        => throw new NotImplementedException();
-
-    public OpcUaServerStatus? GetStatus(Guid serverId)
-        => throw new NotImplementedException();
-
-    public Task HandleFaultAsync(ServerFault fault, CancellationToken cancellationToken)
-        => throw new NotImplementedException();
-
-    public ValueTask DisposeAsync()
-        => throw new NotImplementedException();
+    public partial Task<OpcUaServerStatus> StartAsync(Guid serverId, CancellationToken cancellationToken);
+    public partial Task<OpcUaServerStatus> StopAsync(Guid serverId, CancellationToken cancellationToken);
+    public partial Task<OpcUaServerStatus> RestartAsync(Guid serverId, CancellationToken cancellationToken);
+    public partial IReadOnlyList<OpcUaServerStatus> GetStatuses();
+    public partial OpcUaServerStatus? GetStatus(Guid serverId);
+    public partial Task HandleFaultAsync(ServerFault fault, CancellationToken cancellationToken);
+    public partial ValueTask DisposeAsync();
 }
