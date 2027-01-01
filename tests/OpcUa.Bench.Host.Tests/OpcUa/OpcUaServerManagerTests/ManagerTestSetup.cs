@@ -44,6 +44,26 @@ internal static class ManagerTestSetup
         }
     }
 
+
+    internal static TaskCompletionSource CreateSignal() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal static async Task<(OpcUaServerManager Manager, Guid ServerId)> StartServerAsync(
+        IOpcUaServerInstance server,
+        ISignalScheduler? scheduler = null,
+        IOpcUaServerConfigurationLease? lease = null)
+    {
+        var configuration = lease?.Configuration ?? CreateConfiguration();
+        var leaseStub = lease ?? new OpcUaServerConfigurationLeaseStub(configuration);
+        var manager = CreateManager(
+            new OpcUaServerCatalogStub(_ => leaseStub),
+            new OpcUaServerFactoryStub((_, _) =>
+                Task.FromResult(new OpcUaServerStartResult(server, [Guid.NewGuid()]))),
+            scheduler ?? new SignalSchedulerStub((_, _, _) => Task.CompletedTask));
+        await manager.StartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+        return (manager, configuration.Id);
+    }
+
     internal sealed class OpcUaServerCatalogStub(
         Func<Guid, IOpcUaServerConfigurationLease>? acquire = null) : IOpcUaServerCatalog
     {

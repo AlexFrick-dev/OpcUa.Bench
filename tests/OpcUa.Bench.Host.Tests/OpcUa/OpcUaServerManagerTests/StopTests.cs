@@ -54,8 +54,40 @@ public sealed class StopTests
     }
 
     // Проверяет, что освобождение инстанса начинается после отключения получателя и завершения начатых вызовов Submit.
-    private void WaitsForPublicationDisconnectionBeforeDisposingServer()
+    [Fact]
+    public async Task WaitsForPublicationDisconnectionBeforeDisposingServer()
     {
+        var disconnectionStarted = CreateSignal();
+        var allowDisconnection = CreateSignal();
+        var disposalStarted = CreateSignal();
+        var schedulerStub = new SignalSchedulerStub((_, ids, _) =>
+        {
+            if (ids.Count != 0)
+                return Task.CompletedTask;
+
+            disconnectionStarted.TrySetResult();
+            return allowDisconnection.Task;
+        });
+        var serverStub = new OpcUaServerInstanceStub(() =>
+        {
+            disposalStarted.TrySetResult();
+            return ValueTask.CompletedTask;
+        });
+        var (manager, serverId) = await StartServerAsync(serverStub, schedulerStub);
+
+        var stop = manager.StopAsync(serverId, default);
+        try
+        {
+            await disconnectionStarted.Task.WaitAsync(TestTimeout);
+            Assert.False(disposalStarted.Task.IsCompleted);
+        }
+        finally
+        {
+            allowDisconnection.TrySetResult();
+        }
+
+        await stop.WaitAsync(TestTimeout);
+        Assert.True(disposalStarted.Task.IsCompletedSuccessfully);
     }
 
     // Проверяет, что менеджер вызывает DisposeAsync у инстанса и дожидается завершения.
