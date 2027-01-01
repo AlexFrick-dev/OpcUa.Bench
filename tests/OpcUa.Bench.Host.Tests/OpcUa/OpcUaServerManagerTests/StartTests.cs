@@ -36,8 +36,18 @@ public sealed class StartTests
     }
 
     // Проверяет, что запуск с отсутствующей конфигурацией завершается исключением до вызова фабрики.
-    private void RejectsStartWhenConfigurationDoesNotExist()
+    [Fact]
+    public async Task RejectsStartWhenConfigurationDoesNotExist()
     {
+        var serverId = Guid.NewGuid();
+        var catalogMock = new OpcUaServerCatalogMock(lease: null);
+        var factoryMock = new OpcUaServerFactoryMock(new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []));
+        var manager = CreateManager(catalogMock, factoryMock);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => manager.StartAsync(serverId, default)).WaitAsync(TestTimeout);
+
+        Assert.Equal(serverId, Assert.Single(catalogMock.RequestedServerIds));
+        Assert.Empty(factoryMock.StartConfigurations);
     }
 
     // Проверяет, что менеджер передаёт фабрике снимок конфигурации из аренды.
@@ -82,14 +92,16 @@ public sealed class StartTests
         IOpcUaServerCatalog catalog, IOpcUaServerFactory factory, ISignalScheduler? scheduler = null) =>
         new(catalog, factory, scheduler ?? new SignalSchedulerStub(), new ServerFaultChannel(), TimeProvider.System);
 
-    private sealed class OpcUaServerCatalogMock(IOpcUaServerConfigurationLease lease) : IOpcUaServerCatalog
+    private sealed class OpcUaServerCatalogMock(IOpcUaServerConfigurationLease? lease) : IOpcUaServerCatalog
     {
         public List<Guid> RequestedServerIds { get; } = [];
 
         public Task<IOpcUaServerConfigurationLease> AcquireAsync(Guid serverId, CancellationToken cancellationToken)
         {
             RequestedServerIds.Add(serverId);
-            return Task.FromResult(lease);
+            return lease is null
+                ? Task.FromException<IOpcUaServerConfigurationLease>(new KeyNotFoundException())
+                : Task.FromResult(lease);
         }
     }
 
@@ -105,6 +117,18 @@ public sealed class StartTests
     {
         public Task<OpcUaServerStartResult> StartAsync(
             OpcUaServerConfiguration configuration, CancellationToken cancellationToken) => Task.FromResult(result);
+    }
+
+    private sealed class OpcUaServerFactoryMock(OpcUaServerStartResult result) : IOpcUaServerFactory
+    {
+        public List<OpcUaServerConfiguration> StartConfigurations { get; } = [];
+
+        public Task<OpcUaServerStartResult> StartAsync(
+            OpcUaServerConfiguration configuration, CancellationToken cancellationToken)
+        {
+            StartConfigurations.Add(configuration);
+            return Task.FromResult(result);
+        }
     }
 
     private sealed class OpcUaServerInstanceStub : IOpcUaServerInstance
