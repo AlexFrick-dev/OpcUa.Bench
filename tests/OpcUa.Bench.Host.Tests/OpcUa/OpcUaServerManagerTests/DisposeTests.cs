@@ -98,8 +98,46 @@ public sealed class DisposeTests
     }
 
     // Проверяет, что аренда каждого сервера возвращается после освобождения соответствующего инстанса.
-    private void ReleasesEachConfigurationLeaseAfterItsServerIsDisposed()
+    [Fact]
+    public async Task ReleasesEachConfigurationLeaseAfterItsServerIsDisposed()
     {
+        var disposalStarted = CreateSignal();
+        var allowDisposal = CreateSignal();
+
+        (OpcUaServerConfigurationLeaseMock Lease, OpcUaServerInstanceStub Server) CreateServer()
+        {
+            var disposed = CreateSignal();
+            var leaseMock = new OpcUaServerConfigurationLeaseMock(CreateConfiguration(),
+                () => Assert.True(disposed.Task.IsCompletedSuccessfully));
+            var serverStub = new OpcUaServerInstanceStub(async () =>
+            {
+                disposalStarted.TrySetResult();
+                await allowDisposal.Task;
+                disposed.TrySetResult();
+            });
+            return (leaseMock, serverStub);
+        }
+
+        var first = CreateServer();
+        var second = CreateServer();
+        var schedulerStub = new SignalSchedulerStub((_, _, _) => Task.CompletedTask);
+        var manager = await StartServersAsync(schedulerStub, first, second);
+
+        var disposal = manager.DisposeAsync().AsTask();
+        try
+        {
+            await disposalStarted.Task.WaitAsync(TestTimeout);
+            Assert.False(first.Lease.Released.IsCompleted);
+            Assert.False(second.Lease.Released.IsCompleted);
+        }
+        finally
+        {
+            allowDisposal.TrySetResult();
+        }
+
+        await disposal.WaitAsync(TestTimeout);
+        Assert.True(first.Lease.Released.IsCompletedSuccessfully);
+        Assert.True(second.Lease.Released.IsCompletedSuccessfully);
     }
 
     // Проверяет, что DisposeAsync менеджера завершается после освобождения всех инстансов и аренд.
