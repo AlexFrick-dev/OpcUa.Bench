@@ -1,3 +1,7 @@
+using OpcUa.Bench.Host.OpcUa;
+using OpcUa.Bench.Host.Scheduling;
+using static OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests.ManagerTestSetup;
+
 namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
 
 /// <summary>
@@ -11,8 +15,46 @@ namespace OpcUa.Bench.Host.Tests.OpcUa.OpcUaServerManagerTests;
 public sealed class RestartTests
 {
     // Проверяет, что менеджер запрашивает новую аренду после остановки прежнего инстанса и возврата его аренды.
-    private void WaitsForPreviousServerToStopAndReleaseLeaseBeforeAcquiringNewLease()
+    [Fact]
+    public async Task WaitsForPreviousServerToStopAndReleaseLeaseBeforeAcquiringNewLease()
     {
+        var configuration = CreateConfiguration();
+        var disposalStarted = CreateSignal();
+        var allowDisposal = CreateSignal();
+        var originalStub = new OpcUaServerInstanceStub(() =>
+        {
+            disposalStarted.TrySetResult();
+            return new ValueTask(allowDisposal.Task);
+        });
+        var originalLeaseMock = new OpcUaServerConfigurationLeaseMock(configuration);
+        var replacementLeaseStub = new OpcUaServerConfigurationLeaseStub(configuration);
+        var acquisitionCount = 0;
+        var catalogMock = new OpcUaServerCatalogMock(_ =>
+        {
+            if (Interlocked.Increment(ref acquisitionCount) == 1)
+                return originalLeaseMock;
+
+            Assert.True(originalLeaseMock.Released.IsCompletedSuccessfully);
+            return replacementLeaseStub;
+        });
+        var manager = CreateRestartManager(
+            catalogMock, new OpcUaServerStartResult(originalStub, []),
+            new OpcUaServerStartResult(new OpcUaServerInstanceStub(), []));
+        await manager.StartAsync(configuration.Id, default).WaitAsync(TestTimeout);
+
+        var restart = manager.RestartAsync(configuration.Id, default);
+        try
+        {
+            await disposalStarted.Task.WaitAsync(TestTimeout);
+            Assert.Equal(1, Volatile.Read(ref acquisitionCount));
+        }
+        finally
+        {
+            allowDisposal.TrySetResult();
+        }
+
+        await restart.WaitAsync(TestTimeout);
+        Assert.Equal(2, acquisitionCount);
     }
 
     // Проверяет, что менеджер получает новую аренду по тому же ID сервера и передаёт фабрике актуальный снимок.
@@ -33,5 +75,16 @@ public sealed class RestartTests
     // Проверяет, что принятая команда перезапуска завершается после отмены ожидания вызывающим кодом.
     private void CompletesAcceptedRestartAfterCallerCancelsWait()
     {
+    }
+
+    private static OpcUaServerManager CreateRestartManager(
+        IOpcUaServerCatalog catalog,
+        OpcUaServerStartResult original,
+        OpcUaServerStartResult replacement,
+        ISignalScheduler? scheduler = null)
+    {
+        var results = new Queue<OpcUaServerStartResult>([original, replacement]);
+        var factoryStub = new OpcUaServerFactoryStub((_, _) => Task.FromResult(results.Dequeue()));
+        return CreateManager(catalog, factoryStub, scheduler);
     }
 }

@@ -95,6 +95,13 @@ internal static class ManagerTestSetup
         }
     }
 
+    internal sealed class OpcUaServerCatalogMock(
+        Func<Guid, IOpcUaServerConfigurationLease> acquire) : IOpcUaServerCatalog
+    {
+        public Task<IOpcUaServerConfigurationLease> AcquireAsync(Guid serverId, CancellationToken cancellationToken) =>
+            Task.FromResult(acquire(serverId));
+    }
+
     internal sealed class OpcUaServerCatalogStub(
         Func<Guid, IOpcUaServerConfigurationLease>? acquire = null) : IOpcUaServerCatalog
     {
