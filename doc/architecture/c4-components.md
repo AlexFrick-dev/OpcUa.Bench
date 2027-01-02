@@ -12,19 +12,19 @@
 Веб-интерфейс обращается к HTTP API. API передаёт запросы на чтение и изменение определений сигналов в каталог сигналов, запросы на управление сохранёнными конфигурациями серверов — в каталог конфигураций, а команды запуска, остановки и перезапуска — менеджеру через `IOpcUaServerManager`.
 
 ```model components
-webui -> bench-http-api "HTTP API" [component]: настраивает сигналы и серверы по HTTP
-bench-http-api -> bench-signal-catalog "Каталог сигналов" [component]: читает и меняет определения сигналов
-bench-http-api -> bench-ua-server-catalog "Каталог конфигураций серверов (Singleton)" [component-singleton]: управляет сохранёнными конфигурациями
-bench-http-api -> bench-ua-server-manager "Менеджер OPC UA-серверов (Singleton)" [component-singleton]: передаёт команды запуска, остановки и перезапуска
+webui -> bench-http-api "HTTP API" [component]: настройка и управление
+bench-http-api -> bench-signal-catalog "Каталог сигналов" [component]: настройка сигналов
+bench-http-api -> bench-ua-server-catalog "Каталог конфигураций серверов (Singleton)" [component-singleton]: настройка серверов
+bench-http-api -> bench-ua-server-manager "Менеджер OPC UA-серверов (Singleton)" [component-singleton]: запуск/останов
 ```
 
 Каталог сигналов управляет определениями сигналов и выдаёт их по заданным критериям. Каталог конфигураций ведёт учёт аренд и работает с сохранёнными настройками серверов. Оба каталога используют хранилище конфигурации, которое работает с локальной базой SQLite. Менеджер управляет экземплярами серверов и получает снимок конфигурации через `IOpcUaServerCatalog.AcquireAsync`.
 
 ```model components
-bench-signal-catalog -> bench-storage "Хранилище конфигурации" [component]: читает и сохраняет определения сигналов
-bench-ua-server-manager -> bench-ua-server-catalog: получает снимок конфигурации в аренду
-bench-ua-server-catalog -> bench-storage: читает и сохраняет конфигурации серверов
-bench-storage -> bench-config: читает и записывает данные по SQL
+bench-signal-catalog -> bench-storage "Хранилище конфигурации" [component]: сохранить
+bench-ua-server-manager -> bench-ua-server-catalog: получить конфиг
+bench-ua-server-catalog -> bench-storage: сохранить
+bench-storage -> bench-config: сохранить
 ```
 
 Менеджер передаёт планировщику получателя отсчётов и идентификаторы назначенных ему сигналов. Планировщик управляет расписаниями сигналов и доставкой отсчётов на серверы. После успешного сохранения изменений формы каталог отправляет планировщику один неизменяемый снимок изменений. Планировщик выбирает из снимка формы публикуемых сигналов и [применяет их к расписаниям](../specs/scheduler/signal-changes.md).
@@ -39,11 +39,11 @@ bench-storage -> bench-config: читает и записывает данные
 6. Планировщик запрашивает у каталога начальные настройки по идентификаторам сигналов, для которых нужно создать расписания. Для уже публикуемых сигналов он подключает получателя с сохранением фазы и позиции следующего отсчёта.
 
 ```model components
-bench-ua-server-manager -> bench-signal-catalog: получает определения выбранных сигналов
-bench-ua-server-manager -> bench-ua-servers "OPC UA-сервер" [component]: создаёт, настраивает, запускает и останавливает сервер
-bench-ua-server-manager -> data-generator "Планировщик сигналов (Singleton)" [component-singleton]: назначает получателю сигналы по Id
-data-generator -> bench-signal-catalog: запрашивает начальные настройки сигналов по Id
-bench-signal-catalog -> data-generator: передаёт снимок изменений формы сигналов
+bench-ua-server-manager -> bench-signal-catalog: получить id
+bench-ua-server-manager -> bench-ua-servers "OPC UA-сервер" [component]: создаёт и управляет серверами
+bench-ua-server-manager -> data-generator "Планировщик сигналов (Singleton)" [component-singleton]: связь сервера и сигналов
+data-generator -> bench-signal-catalog: запрос конфига по Id
+bench-signal-catalog -> data-generator: обновление конфигов
 ```
 
 При ошибке запуска аренда освобождается после очистки ресурсов. Если планировщик отклоняет изменения, все прежние публикации продолжаются по своим расписаниям.
@@ -65,8 +65,8 @@ bench-signal-catalog -> data-generator: передаёт снимок измен
 Планировщик формирует пачку один раз для всех серверов, публикующих сигнал. Каждый из них получает одинаковые значения и исходные метки времени (SourceTimestamp). Для группы тегов сервер применяет один и тот же ряд ко всем нодам группы.
 
 ```model components
-data-generator -> bench-sample-source "Источники отсчётов" [component]: запрашивает значения по форме и номерам отсчётов
-data-generator -> bench-ua-servers: передаёт пачки отсчётов с SourceTimestamp
+data-generator -> bench-sample-source "Источники отсчётов" [component]: получить значение для сигнала
+data-generator -> bench-ua-servers: записать новое значение
 ```
 
 При шаге отсчётов 10 мс и периоде передачи 50 мс первая пачка содержит значения на отметках 0, 10, 20, 30 и 40 мс от начала окна. Отсчёт на отметке 50 мс входит в следующую пачку.
